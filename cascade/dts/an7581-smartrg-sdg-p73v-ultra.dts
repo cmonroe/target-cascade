@@ -451,6 +451,8 @@
 };
 
 &pon_phy {
+	/* AN8900 BOSA EEPROM uses 1-byte addressing, skip the 2-byte probe */
+	airoha,trans-i2c-addr-num = <1>;
 	status = "okay";
 };
 

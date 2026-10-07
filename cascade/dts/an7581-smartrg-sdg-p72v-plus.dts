@@ -401,23 +401,9 @@
 	};
 };
 
+/* The MT7992 uses pcie0 (HIF2) and pcie1; nothing sits on pcie2 */
 &pcie2 {
-	pinctrl-names = "default";
-	pinctrl-0 = <&pcie2_rst_pins>;
-	status = "okay";
-
-	pcie@0,0 {
-		reg = <0x0000 0 0 0 0>;
-		#address-cells = <3>;
-		#size-cells = <2>;
-
-		wifi@0,0 {
-			compatible = "mediatek,mt76";
-			reg = <0x0000 0 0 0 0>;
-			airoha,npu = <&npu>;
-			airoha,eth = <&eth>;
-		};
-	};
+	status = "disabled";
 };
 
 &pon_bob {
@@ -428,6 +414,8 @@
 };
 
 &pon_phy {
+	/* AN8900 BOSA EEPROM uses 1-byte addressing, skip the 2-byte probe */
+	airoha,trans-i2c-addr-num = <1>;
 	status = "okay";
 };
 
