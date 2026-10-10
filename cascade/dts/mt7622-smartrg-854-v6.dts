@@ -658,6 +658,8 @@
 	bluetooth {
 		compatible = "mediatek,mt7915-bluetooth";
 		current-speed = <921600>;
+		nvmem-cells = <&macaddr 0x0>;
+		nvmem-cell-names = "bd-address";
 	};
 };
 

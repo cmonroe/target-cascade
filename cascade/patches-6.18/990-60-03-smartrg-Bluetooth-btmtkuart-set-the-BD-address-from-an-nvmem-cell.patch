@@ -1,0 +1,136 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Sat, 10 Oct 2026 11:14:25 -0700
+Subject: [PATCH] Bluetooth: btmtkuart: set the BD address from an nvmem cell
+
+A board can keep the factory BD address in an nvmem cell. Without
+driver support, userspace must write it after each power-on, and the
+core keeps the eFuse address that it read during the init.
+
+The chip takes a new address at once, but the HCI Reset of the core
+init restores the eFuse address. The quirk path of the core sets the
+address before that reset. The driver therefore sets it in post_init
+and gives the core the new address. A board without the cell, a bad
+cell or a failed command keeps the eFuse address, because the chip
+always has a valid one. A cell that its provider does not have yet
+defers the probe.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/bluetooth/btmtkuart.c |   71 ++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 71 insertions(+)
+
+--- a/drivers/bluetooth/btmtkuart.c
++++ b/drivers/bluetooth/btmtkuart.c
+@@ -17,6 +17,7 @@
+ #include <linux/kernel.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
++#include <linux/nvmem-consumer.h>
+ #include <linux/of.h>
+ #include <linux/pinctrl/consumer.h>
+ #include <linux/pm_runtime.h>
+@@ -71,6 +72,7 @@ struct btmtkuart_dev {
+ 	speed_t	desired_speed;
+ 	speed_t	curr_speed;
+ 	speed_t	chip_speed;
++	bdaddr_t	bdaddr;
+ 
+ 	struct work_struct tx_work;
+ 	unsigned long tx_state;
+@@ -788,6 +790,28 @@ ignore_func_on:
+ 	return 0;
+ }
+ 
++/*
++ * The HCI Reset in the core init restores the eFuse address, so the address
++ * goes in after the init. The core read the address before the reset and gets
++ * the new one here. An error would fail the open, and that path skips the
++ * shutdown and leaves the chip on, so a failure keeps the eFuse address.
++ */
++static int btmtkuart_post_init(struct hci_dev *hdev)
++{
++	struct btmtkuart_dev *bdev = hci_get_drvdata(hdev);
++	int err;
++
++	err = btmtk_set_bdaddr(hdev, &bdev->bdaddr);
++	if (err) {
++		bt_dev_warn(hdev, "Keeping the eFuse address (%d)", err);
++		return 0;
++	}
++
++	bacpy(&hdev->bdaddr, &bdev->bdaddr);
++
++	return 0;
++}
++
+ static int btmtkuart_shutdown(struct hci_dev *hdev)
+ {
+ 	struct btmtk_hci_wmt_params wmt_params;
+@@ -952,6 +976,47 @@ static int btmtkuart_parse_dt(struct ser
+ 	return 0;
+ }
+ 
++/* A missing or bad cell keeps the eFuse address of the chip */
++static int btmtkuart_read_nvmem_bdaddr(struct btmtkuart_dev *bdev)
++{
++	struct device *dev = &bdev->serdev->dev;
++	struct nvmem_cell *cell;
++	bdaddr_t *bdaddr;
++	size_t len;
++	int err;
++
++	cell = nvmem_cell_get(dev, "bd-address");
++	if (IS_ERR(cell)) {
++		err = PTR_ERR(cell);
++		if (err == -EPROBE_DEFER)
++			return dev_err_probe(dev, err,
++					     "Waiting for the bd-address nvmem cell\n");
++		if (err != -ENOENT && err != -EOPNOTSUPP)
++			dev_warn(dev, "Failed to get the bd-address nvmem cell (%d)\n",
++				 err);
++		return 0;
++	}
++
++	bdaddr = nvmem_cell_read(cell, &len);
++	nvmem_cell_put(cell);
++	if (IS_ERR(bdaddr)) {
++		dev_warn(dev, "Failed to read the bd-address nvmem cell (%ld)\n",
++			 PTR_ERR(bdaddr));
++		return 0;
++	}
++
++	/* The nvmem cell holds the most significant byte first */
++	if (len == sizeof(*bdaddr) && bacmp(bdaddr, BDADDR_ANY) &&
++	    bacmp(bdaddr, BDADDR_NONE))
++		baswap(&bdev->bdaddr, bdaddr);
++	else
++		dev_warn(dev, "Invalid bd-address nvmem cell\n");
++
++	kfree(bdaddr);
++
++	return 0;
++}
++
+ static int btmtkuart_probe(struct serdev_device *serdev)
+ {
+ 	struct btmtkuart_dev *bdev;
+@@ -975,6 +1040,10 @@ static int btmtkuart_probe(struct serdev
+ 	if (err < 0)
+ 		return err;
+ 
++	err = btmtkuart_read_nvmem_bdaddr(bdev);
++	if (err)
++		return err;
++
+ 	INIT_WORK(&bdev->tx_work, btmtkuart_tx_work);
+ 	skb_queue_head_init(&bdev->txq);
+ 
+@@ -1002,6 +1071,8 @@ static int btmtkuart_probe(struct serdev
+ 	hdev->shutdown = btmtkuart_shutdown;
+ 	hdev->send     = btmtkuart_send_frame;
+ 	hdev->set_bdaddr = btmtk_set_bdaddr;
++	if (bacmp(&bdev->bdaddr, BDADDR_ANY))
++		hdev->post_init = btmtkuart_post_init;
+ 	SET_HCIDEV_DEV(hdev, &serdev->dev);
+ 
+ 	hdev->manufacturer = 70;
