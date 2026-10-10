@@ -1,0 +1,341 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Fri, 09 Oct 2026 12:03:32 -0700
+Subject: [PATCH] Bluetooth: btmtkuart: add MT7915 support
+
+The MT7915 has a Bluetooth core on a UART that uses the same WMT
+commands over STP as the MT7663 and MT7668. Its ROM answers at
+power-up with the UART pins in normal mode, but the standalone path
+requires a "runtime" pinctrl state, plus a boot pinctrl state or a
+boot GPIO, and fails the probe without them.
+
+Skip the boot pin handling and the WMT wakeup for the MT7915; the ROM
+answers without the wakeup, and the patched firmware does not answer
+it. Return the device to 115200 at close, because the device keeps
+its speed until a chip reset, while the next open and a probe after a
+driver rebind start at 115200.
+
+Based-on-patch-by: Daniel Golle <daniel@makrotopia.org>
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/bluetooth/btmtk.c     |    1 
+ drivers/bluetooth/btmtk.h     |    1 
+ drivers/bluetooth/btmtkuart.c |  194 +++++++++++++++++++++++++++++++++---------
+ 3 files changed, 156 insertions(+), 40 deletions(-)
+
+--- a/drivers/bluetooth/btmtk.h
++++ b/drivers/bluetooth/btmtk.h
+@@ -4,6 +4,7 @@
+ #define FIRMWARE_MT7622		"mediatek/mt7622pr2h.bin"
+ #define FIRMWARE_MT7663		"mediatek/mt7663pr2h.bin"
+ #define FIRMWARE_MT7668		"mediatek/mt7668pr2h.bin"
++#define FIRMWARE_MT7915		"mediatek/mt7915_patch_e2_hdr.bin"
+ #define FIRMWARE_MT7922		"mediatek/BT_RAM_CODE_MT7922_1_1_hdr.bin"
+ #define FIRMWARE_MT7902		"mediatek/BT_RAM_CODE_MT7902_1_1_hdr.bin"
+ #define FIRMWARE_MT7961		"mediatek/BT_RAM_CODE_MT7961_1_2_hdr.bin"
+--- a/drivers/bluetooth/btmtk.c
++++ b/drivers/bluetooth/btmtk.c
+@@ -1567,6 +1567,7 @@ MODULE_LICENSE("GPL");
+ MODULE_FIRMWARE(FIRMWARE_MT7622);
+ MODULE_FIRMWARE(FIRMWARE_MT7663);
+ MODULE_FIRMWARE(FIRMWARE_MT7668);
++MODULE_FIRMWARE(FIRMWARE_MT7915);
+ MODULE_FIRMWARE(FIRMWARE_MT7922);
+ MODULE_FIRMWARE(FIRMWARE_MT7961);
+ MODULE_FIRMWARE(FIRMWARE_MT7920);
+--- a/drivers/bluetooth/btmtkuart.c
++++ b/drivers/bluetooth/btmtkuart.c
+@@ -40,6 +40,9 @@
+ #define BTMTKUART_REQUIRED_WAKEUP	4
+ 
+ #define BTMTKUART_FLAG_STANDALONE_HW	 BIT(0)
++#define BTMTKUART_FLAG_NO_BOOTSTRAP	 BIT(1)
++#define BTMTKUART_FLAG_NO_WAKEUP	 BIT(2)
++#define BTMTKUART_FLAG_BAUD_RESTORE	 BIT(3)
+ 
+ struct mtk_stp_hdr {
+ 	u8	prefix;
+@@ -66,6 +69,7 @@ struct btmtkuart_dev {
+ 	struct pinctrl_state *pins_boot;
+ 	speed_t	desired_speed;
+ 	speed_t	curr_speed;
++	speed_t	chip_speed;
+ 
+ 	struct work_struct tx_work;
+ 	unsigned long tx_state;
+@@ -86,6 +90,8 @@ struct btmtkuart_dev {
+ 	((bdev)->data->flags & BTMTKUART_FLAG_STANDALONE_HW)
+ #define btmtkuart_is_builtin_soc(bdev)	\
+ 	!((bdev)->data->flags & BTMTKUART_FLAG_STANDALONE_HW)
++#define btmtkuart_needs_bootstrap(bdev)	\
++	!((bdev)->data->flags & BTMTKUART_FLAG_NO_BOOTSTRAP)
+ 
+ static int mtk_hci_wmt_sync(struct hci_dev *hdev,
+ 			    struct btmtk_hci_wmt_params *wmt_params)
+@@ -390,6 +396,13 @@ static size_t btmtkuart_receive_buf(stru
+ {
+ 	struct btmtkuart_dev *bdev = serdev_device_get_drvdata(serdev);
+ 
++	/* Bytes after close, at the speed before the restore, would leave
++	 * a partial frame in the parser for the next open.
++	 */
++	if ((bdev->data->flags & BTMTKUART_FLAG_BAUD_RESTORE) &&
++	    !test_bit(HCI_RUNNING, &bdev->hdev->flags))
++		return count;
++
+ 	btmtkuart_recv(bdev->hdev, data, count);
+ 
+ 	bdev->hdev->stat.byte_rx += count;
+@@ -466,11 +479,65 @@ err_open:
+ 	return err;
+ }
+ 
++/* The device keeps its speed until a chip reset, and the next open and a
++ * probe after a driver rebind start at 115200. The core sends no command
++ * at this point, so the WMT command goes to the UART directly; the reply
++ * arrives when the device is down and is dropped.
++ */
++static void btmtkuart_restore_baudrate(struct btmtkuart_dev *bdev)
++{
++	static const u8 cmd[] = {
++		0x80, 0x00, 0x0d, 0x00,		/* STP header */
++		0x01, 0x6f, 0xfc, 0x09,		/* HCI command 0xfc6f */
++		0x01, 0x04, 0x05, 0x00, 0x01,	/* WMT HIF, flag 1 */
++		0x00, 0xc2, 0x01, 0x00,		/* 115200 */
++		0x00, 0x00,			/* STP trailer */
++	};
++	/* A removal of the UART controller stops the transmitter first */
++	long timeout = msecs_to_jiffies(100);
++	u8 param = 0xff;
++
++	if (bdev->chip_speed != bdev->desired_speed)
++		return;
++
++	if (serdev_device_write_buf(bdev->serdev, cmd, sizeof(cmd)) !=
++	    sizeof(cmd))
++		return;
++
++	/* The frame takes far less time to send than this sleep, and the
++	 * device answers at the old speed before it changes. The wait
++	 * returns early on a pending signal, so it cannot replace the sleep.
++	 */
++	usleep_range(5000, 6000);
++	serdev_device_wait_until_sent(bdev->serdev, timeout);
++
++	/* Unsent bytes would hold up the close of the port */
++	serdev_device_write_flush(bdev->serdev);
++
++	serdev_device_set_baudrate(bdev->serdev, 115200);
++
++	/* Without the dummy byte, the device takes the first command at the
++	 * new speed as a wakeup and does not answer the command itself.
++	 */
++	serdev_device_write_buf(bdev->serdev, &param, sizeof(param));
++
++	/* Wait some time for the device changing baudrate done */
++	usleep_range(20000, 22000);
++	serdev_device_wait_until_sent(bdev->serdev, timeout);
++	serdev_device_write_flush(bdev->serdev);
++
++	bdev->chip_speed = 115200;
++	bdev->curr_speed = 115200;
++}
++
+ static int btmtkuart_close(struct hci_dev *hdev)
+ {
+ 	struct btmtkuart_dev *bdev = hci_get_drvdata(hdev);
+ 	struct device *dev = &bdev->serdev->dev;
+ 
++	if (bdev->data->flags & BTMTKUART_FLAG_BAUD_RESTORE)
++		btmtkuart_restore_baudrate(bdev);
++
+ 	/* Shutdown the clock and power domain the device requires */
+ 	clk_disable_unprepare(bdev->clk);
+ 	pm_runtime_put_sync(dev);
+@@ -478,6 +545,10 @@ static int btmtkuart_close(struct hci_de
+ 
+ 	serdev_device_close(bdev->serdev);
+ 
++	/* The writes of the restore can queue the TX work after the flush */
++	if (bdev->data->flags & BTMTKUART_FLAG_BAUD_RESTORE)
++		cancel_work_sync(&bdev->tx_work);
++
+ 	return 0;
+ }
+ 
+@@ -546,6 +617,8 @@ static int btmtkuart_change_baudrate(str
+ 		return err;
+ 	}
+ 
++	bdev->chip_speed = bdev->desired_speed;
++
+ 	err = serdev_device_set_baudrate(bdev->serdev,
+ 					 bdev->desired_speed);
+ 	if (err < 0) {
+@@ -757,6 +830,71 @@ static int btmtkuart_send_frame(struct h
+ 	return 0;
+ }
+ 
++static int btmtkuart_parse_dt_bootstrap(struct serdev_device *serdev)
++{
++	struct btmtkuart_dev *bdev = serdev_device_get_drvdata(serdev);
++	int err;
++
++	if (!btmtkuart_needs_bootstrap(bdev))
++		return 0;
++
++	bdev->boot = devm_gpiod_get_optional(&serdev->dev, "boot",
++					     GPIOD_OUT_LOW);
++	if (IS_ERR(bdev->boot)) {
++		err = PTR_ERR(bdev->boot);
++		return err;
++	}
++
++	bdev->pinctrl = devm_pinctrl_get(&serdev->dev);
++	if (IS_ERR(bdev->pinctrl)) {
++		err = PTR_ERR(bdev->pinctrl);
++		return err;
++	}
++
++	bdev->pins_boot = pinctrl_lookup_state(bdev->pinctrl,
++					       "default");
++	if (IS_ERR(bdev->pins_boot) && !bdev->boot) {
++		err = PTR_ERR(bdev->pins_boot);
++		dev_err(&serdev->dev,
++			"Should assign RXD to LOW at boot stage\n");
++		return err;
++	}
++
++	bdev->pins_runtime = pinctrl_lookup_state(bdev->pinctrl,
++						  "runtime");
++	if (IS_ERR(bdev->pins_runtime)) {
++		err = PTR_ERR(bdev->pins_runtime);
++		return err;
++	}
++
++	return 0;
++}
++
++static void btmtkuart_bootstrap_enter(struct btmtkuart_dev *bdev)
++{
++	if (!btmtkuart_needs_bootstrap(bdev))
++		return;
++
++	if (bdev->boot) {
++		gpiod_set_value_cansleep(bdev->boot, 1);
++		return;
++	}
++
++	/* Switch to the specific pin state for the booting requires. */
++	pinctrl_select_state(bdev->pinctrl, bdev->pins_boot);
++}
++
++static void btmtkuart_bootstrap_exit(struct btmtkuart_dev *bdev)
++{
++	if (!btmtkuart_needs_bootstrap(bdev))
++		return;
++
++	if (bdev->boot)
++		devm_gpiod_put(&bdev->serdev->dev, bdev->boot);
++
++	pinctrl_select_state(bdev->pinctrl, bdev->pins_runtime);
++}
++
+ static int btmtkuart_parse_dt(struct serdev_device *serdev)
+ {
+ 	struct btmtkuart_dev *bdev = serdev_device_get_drvdata(serdev);
+@@ -781,34 +919,9 @@ static int btmtkuart_parse_dt(struct ser
+ 			return err;
+ 		}
+ 
+-		bdev->boot = devm_gpiod_get_optional(&serdev->dev, "boot",
+-						     GPIOD_OUT_LOW);
+-		if (IS_ERR(bdev->boot)) {
+-			err = PTR_ERR(bdev->boot);
+-			return err;
+-		}
+-
+-		bdev->pinctrl = devm_pinctrl_get(&serdev->dev);
+-		if (IS_ERR(bdev->pinctrl)) {
+-			err = PTR_ERR(bdev->pinctrl);
+-			return err;
+-		}
+-
+-		bdev->pins_boot = pinctrl_lookup_state(bdev->pinctrl,
+-						       "default");
+-		if (IS_ERR(bdev->pins_boot) && !bdev->boot) {
+-			err = PTR_ERR(bdev->pins_boot);
+-			dev_err(&serdev->dev,
+-				"Should assign RXD to LOW at boot stage\n");
+-			return err;
+-		}
+-
+-		bdev->pins_runtime = pinctrl_lookup_state(bdev->pinctrl,
+-							  "runtime");
+-		if (IS_ERR(bdev->pins_runtime)) {
+-			err = PTR_ERR(bdev->pins_runtime);
++		err = btmtkuart_parse_dt_bootstrap(serdev);
++		if (err < 0)
+ 			return err;
+-		}
+ 
+ 		bdev->reset = devm_gpiod_get_optional(&serdev->dev, "reset",
+ 						      GPIOD_OUT_LOW);
+@@ -881,14 +994,7 @@ static int btmtkuart_probe(struct serdev
+ 		if (err < 0)
+ 			goto err_hci_free_dev;
+ 
+-		if (bdev->boot) {
+-			gpiod_set_value_cansleep(bdev->boot, 1);
+-		} else {
+-			/* Switch to the specific pin state for the booting
+-			 * requires.
+-			 */
+-			pinctrl_select_state(bdev->pinctrl, bdev->pins_boot);
+-		}
++		btmtkuart_bootstrap_enter(bdev);
+ 
+ 		/* Power on */
+ 		err = regulator_enable(bdev->vcc);
+@@ -909,17 +1015,15 @@ static int btmtkuart_probe(struct serdev
+ 		 */
+ 		msleep(50);
+ 
+-		if (bdev->boot)
+-			devm_gpiod_put(&serdev->dev, bdev->boot);
+-
+-		pinctrl_select_state(bdev->pinctrl, bdev->pins_runtime);
++		btmtkuart_bootstrap_exit(bdev);
+ 
+ 		/* A standalone device doesn't depends on power domain on SoC,
+ 		 * so mark it as no callbacks.
+ 		 */
+ 		pm_runtime_no_callbacks(&serdev->dev);
+ 
+-		set_bit(BTMTKUART_REQUIRED_WAKEUP, &bdev->tx_state);
++		if (!(bdev->data->flags & BTMTKUART_FLAG_NO_WAKEUP))
++			set_bit(BTMTKUART_REQUIRED_WAKEUP, &bdev->tx_state);
+ 	}
+ 
+ 	err = hci_register_dev(hdev);
+@@ -970,11 +1074,21 @@ static const struct btmtkuart_data mt766
+ 	.fwname = FIRMWARE_MT7668,
+ };
+ 
++/* The MT7915 BT ROM answers WMT commands at power-up without a boot pin
++ * state or a wakeup, and the patched firmware does not answer the wakeup.
++ */
++static const struct btmtkuart_data mt7915_data __maybe_unused = {
++	.flags = BTMTKUART_FLAG_STANDALONE_HW | BTMTKUART_FLAG_NO_BOOTSTRAP |
++		 BTMTKUART_FLAG_NO_WAKEUP | BTMTKUART_FLAG_BAUD_RESTORE,
++	.fwname = FIRMWARE_MT7915,
++};
++
+ #ifdef CONFIG_OF
+ static const struct of_device_id mtk_of_match_table[] = {
+ 	{ .compatible = "mediatek,mt7622-bluetooth", .data = &mt7622_data},
+ 	{ .compatible = "mediatek,mt7663u-bluetooth", .data = &mt7663_data},
+ 	{ .compatible = "mediatek,mt7668u-bluetooth", .data = &mt7668_data},
++	{ .compatible = "mediatek,mt7915-bluetooth", .data = &mt7915_data},
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, mtk_of_match_table);

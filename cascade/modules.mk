@@ -26,7 +26,7 @@ define KernelPackage/btmtkuart
   SUBMENU:=Other modules
   TITLE:=MediaTek HCI UART driver
   DEPENDS:=@TARGET_cascade +kmod-bluetooth +kmod-btmtk +mt7622bt-firmware \
-	   +kmod-hci-uart
+	   +mt7915bt-firmware +kmod-hci-uart
   KCONFIG:=CONFIG_BT_MTKUART
   FILES:= \
 	$(LINUX_DIR)/drivers/bluetooth/btmtkuart.ko

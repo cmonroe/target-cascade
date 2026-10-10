@@ -1,0 +1,79 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Fri, 09 Oct 2026 17:53:43 -0700
+Subject: [PATCH] Bluetooth: hci_sock: do not queue work while the workqueue drains
+
+hci_sock_sendmsg() queues cmd_work and tx_work without a check. If a
+send overlaps the drain of hdev->workqueue in hci_dev_close_sync(),
+__queue_work() warns and drops the work, but the work keeps its
+pending bit. Each later queue of that work does nothing, so the
+device sends no more commands, and the disable_work_sync() in
+hci_unregister_dev() loops forever.
+
+Use the check of hci_sched_tx(): the close sets
+HCI_CMD_DRAIN_WORKQUEUE and waits for an RCU grace period before it
+drains the workqueue. The skb stays on its queue, and the close
+purges that queue after the drain.
+
+Fixes: 76727c02c1e1 ("Bluetooth: Call drain_workqueue() before resetting state")
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ net/bluetooth/hci_sock.c |   20 ++++++++++++++++----
+ 1 file changed, 16 insertions(+), 4 deletions(-)
+
+--- a/net/bluetooth/hci_sock.c
++++ b/net/bluetooth/hci_sock.c
+@@ -1797,6 +1797,18 @@ static int hci_logging_frame(struct sock
+ 	return err;
+ }
+ 
++/* A work queued while hci_dev_close_sync() drains hdev->workqueue stays
++ * pending without a queue. It then never runs again, and the unregister of
++ * the device never completes.
++ */
++static void hci_sock_queue_work(struct hci_dev *hdev, struct work_struct *work)
++{
++	rcu_read_lock();
++	if (!hci_dev_test_flag(hdev, HCI_CMD_DRAIN_WORKQUEUE))
++		queue_work(hdev->workqueue, work);
++	rcu_read_unlock();
++}
++
+ static int hci_sock_sendmsg(struct socket *sock, struct msghdr *msg,
+ 			    size_t len)
+ {
+@@ -1876,7 +1888,7 @@ static int hci_sock_sendmsg(struct socke
+ 		}
+ 
+ 		skb_queue_tail(&hdev->raw_q, skb);
+-		queue_work(hdev->workqueue, &hdev->tx_work);
++		hci_sock_queue_work(hdev, &hdev->tx_work);
+ 	} else if (hci_skb_pkt_type(skb) == HCI_COMMAND_PKT) {
+ 		u16 opcode = get_unaligned_le16(skb->data);
+ 		u16 ogf = hci_opcode_ogf(opcode);
+@@ -1897,7 +1909,7 @@ static int hci_sock_sendmsg(struct socke
+ 
+ 		if (ogf == 0x3f) {
+ 			skb_queue_tail(&hdev->raw_q, skb);
+-			queue_work(hdev->workqueue, &hdev->tx_work);
++			hci_sock_queue_work(hdev, &hdev->tx_work);
+ 		} else {
+ 			/* Stand-alone HCI commands must be flagged as
+ 			 * single-command requests.
+@@ -1905,7 +1917,7 @@ static int hci_sock_sendmsg(struct socke
+ 			bt_cb(skb)->hci.req_flags |= HCI_REQ_START;
+ 
+ 			skb_queue_tail(&hdev->cmd_q, skb);
+-			queue_work(hdev->workqueue, &hdev->cmd_work);
++			hci_sock_queue_work(hdev, &hdev->cmd_work);
+ 		}
+ 	} else {
+ 		if (!capable(CAP_NET_RAW)) {
+@@ -1921,7 +1933,7 @@ static int hci_sock_sendmsg(struct socke
+ 		}
+ 
+ 		skb_queue_tail(&hdev->raw_q, skb);
+-		queue_work(hdev->workqueue, &hdev->tx_work);
++		hci_sock_queue_work(hdev, &hdev->tx_work);
+ 	}
+ 
+ 	err = len;

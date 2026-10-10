@@ -593,7 +593,10 @@
 	pinctrl-0 = <&uart3_pins>;
 	status = "okay";
 
-	/* MT7915 Bluetooth */
+	bluetooth {
+		compatible = "mediatek,mt7915-bluetooth";
+		current-speed = <921600>;
+	};
 };
 
 &watchdog {
