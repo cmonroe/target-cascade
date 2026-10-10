@@ -35,6 +35,18 @@ endef
 
 $(eval $(call KernelPackage,btmtkuart))
 
+define KernelPackage/btda1453x
+  SUBMENU:=Other modules
+  TITLE:=Renesas DA1453x HCI UART driver
+  DEPENDS:=@TARGET_cascade +kmod-bluetooth +kmod-hci-uart +renesas-da14531
+  KCONFIG:=CONFIG_BT_DA1453X
+  FILES:= \
+	$(LINUX_DIR)/drivers/bluetooth/btda1453x.ko
+  AUTOLOAD:=$(call AutoProbe,btda1453x)
+endef
+
+$(eval $(call KernelPackage,btda1453x))
+
 define KernelPackage/iio-mt6577-auxadc
   TITLE:=Mediatek AUXADC driver
   DEPENDS:=@TARGET_cascade

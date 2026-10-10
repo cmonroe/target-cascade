@@ -1,0 +1,1300 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Fri, 09 Oct 2026 20:30:00 -0700
+Subject: [PATCH] Bluetooth: btda1453x: add Renesas DA1453x UART driver
+
+DA1453x boots HCI firmware from module SPI flash, or from RAM through
+a boot ROM that accepts an image over UART first. Without a driver, a
+board needs userspace scripts to reset a chip, check or rewrite its
+flash and attach its UART with hciattach.
+
+Once per bind, btda1453x loads Renesas flash programmer firmware
+through ROM protocol, compares module flash with HCI firmware and
+rewrites it on a difference. Each power-on then boots from flash, and
+a boot header goes in last, so an interrupted write leaves no image
+for ROM to run. Without programmer firmware, btda1453x loads HCI
+firmware into RAM at each power-on; without HCI firmware, a chip
+boots its flash unchecked. H4 runs with hardware flow control,
+because firmware deasserts RTS while asleep. On a 1-wire boot pin a
+host receives its own bytes, which btda1453x detects from a first ROM
+reply. A BD address from an nvmem cell takes effect at an HCI Reset
+that core code sends after setup.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/bluetooth/Kconfig     |   17 
+ drivers/bluetooth/Makefile    |    1 
+ drivers/bluetooth/btda1453x.c | 1233 ++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 1251 insertions(+)
+
+--- a/drivers/bluetooth/Kconfig
++++ b/drivers/bluetooth/Kconfig
+@@ -452,6 +452,23 @@ config BT_MTKUART
+ 	  Say Y here to compile support for MediaTek Bluetooth UART devices
+ 	  into the kernel or say M to compile it as module (btmtkuart).
+ 
++config BT_DA1453X
++	tristate "Renesas DA1453x HCI UART driver"
++	depends on BT_HCIUART
++	depends on SERIAL_DEV_BUS
++	select BT_HCIUART_H4
++	select CRC32
++	help
++	  Renesas (Dialog) DA1453x Bluetooth Low Energy HCI UART driver.
++	  With the Renesas flash programmer firmware, the driver keeps the
++	  module flash equal to the HCI firmware file and boots from it.
++	  Without it, the driver loads the HCI firmware into the RAM of the
++	  chip through its boot ROM at each power-on.
++
++	  Say Y here to compile support for Renesas DA1453x Bluetooth UART
++	  devices into the kernel or say M to compile it as module
++	  (btda1453x).
++
+ config BT_QCOMSMD
+ 	tristate "Qualcomm SMD based HCI support"
+ 	depends on RPMSG || (COMPILE_TEST && RPMSG=n)
+--- a/drivers/bluetooth/Makefile
++++ b/drivers/bluetooth/Makefile
+@@ -31,6 +31,7 @@ obj-$(CONFIG_BT_MTK)		+= btmtk.o
+ 
+ obj-$(CONFIG_BT_VIRTIO)		+= virtio_bt.o
+ obj-$(CONFIG_BT_NXPUART)	+= btnxpuart.o
++obj-$(CONFIG_BT_DA1453X)	+= btda1453x.o
+ 
+ obj-$(CONFIG_BT_HCIUART_NOKIA)	+= hci_nokia.o
+ 
+--- /dev/null
++++ b/drivers/bluetooth/btda1453x.c
+@@ -0,0 +1,1233 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Bluetooth HCI UART driver for the Renesas (Dialog) DA1453x
++ *
++ * The DA1453x boots its HCI firmware from the module SPI flash, or from RAM
++ * through the boot ROM UART protocol. If the Renesas flash programmer is
++ * available as firmware, the driver keeps the module flash equal to the HCI
++ * firmware file and boots from the flash. Otherwise it loads the HCI firmware
++ * into RAM at each power-on. Without an HCI firmware file, the chip boots
++ * whatever the module flash holds.
++ */
++
++#include <linux/completion.h>
++#include <linux/crc32.h>
++#include <linux/firmware.h>
++#include <linux/gpio/consumer.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/nvmem-consumer.h>
++#include <linux/of.h>
++#include <linux/property.h>
++#include <linux/serdev.h>
++#include <linux/sizes.h>
++#include <linux/skbuff.h>
++#include <linux/slab.h>
++#include <linux/unaligned.h>
++
++#include <net/bluetooth/bluetooth.h>
++#include <net/bluetooth/hci_core.h>
++
++#include "hci_uart.h"
++
++#define DA_FW_DEFAULT		"renesas/da14531-hci.bin"
++#define DA_FW_PROGRAMMER	"renesas/da14531-flash-programmer.bin"
++#define DA_FW_MAX_SIZE		(48 * SZ_1K)
++
++#define DA_ROM_STX		0x02
++#define DA_ROM_SOH		0x01
++#define DA_ROM_ACK		0x06
++#define DA_ROM_NACK		0x15
++#define DA_ROM_BAUDRATE		115200
++
++/* The ROM gives up after a gap of 50 to 60 ms at every stage */
++#define DA_ROM_REPLY_MS		100
++#define DA_STX_MS		100
++#define DA_RESET_HOLD_MS	10
++#define DA_RESET_HOLD_LONG_MS	1500
++/* The firmware starts about 15 ms after a RAM load, 195 ms after a reset */
++#define DA_READY_MS		500
++
++#define DA_PROG_SPI_READ	0x90
++#define DA_PROG_SPI_WRITE	0x91
++#define DA_PROG_SPI_ERASE_BLOCK	0x94
++#define DA_PROG_PLATFORM_RESET	0xc0
++#define DA_PROG_CONTENTS	0x82
++#define DA_PROG_OK		0x83
++
++#define DA_PROG_HDR_LEN		6
++#define DA_PROG_CMD_LEN		7
++/* A status byte and an error code */
++#define DA_PROG_STATUS_MAX	5
++#define DA_PROG_CHUNK		SZ_16K
++#define DA_PROG_START_MS	100
++#define DA_PROG_MARGIN_MS	2000
++#define DA_PROG_ERASE_MS	400
++#define DA_PROG_INVALID_CRC	0x87
++#define DA_PROG_TRIES		3
++/* The 1-wire link is half duplex: a retry waits for the line to go quiet */
++#define DA_PROG_QUIET_MS	50
++/* The UART can drop bytes while other drivers keep the CPU busy at boot */
++#define DA_SYNC_TRIES		3
++#define DA_SYNC_MAX_MS		30000
++
++#define DA_FLASH_HDR_LEN	8
++#define DA_FLASH_SECTOR		SZ_4K
++
++#define DA_OP_SET_BDADDR	0xfd00
++#define DA_OP_READ_VERSION	0xfd01
++
++#define DA_MANUFACTURER_DIALOG	210
++
++#define DA_TX_STATE_ACTIVE	1
++#define DA_TX_STATE_WAKEUP	2
++
++enum da_state {
++	DA_STATE_OFF,
++	DA_STATE_BOOT,
++	DA_STATE_HCI,
++};
++
++enum da_boot_step {
++	DA_BOOT_STX,
++	DA_BOOT_HDR,
++	DA_BOOT_IMAGE,
++	DA_BOOT_READY,
++	DA_BOOT_PROG,
++	DA_BOOT_DONE,
++};
++
++enum da_flash_state {
++	DA_FLASH_UNKNOWN,
++	DA_FLASH_SYNCED,
++	DA_FLASH_UNUSED,
++};
++
++/* One flash programmer command and its reply */
++struct btda_prog_xfer {
++	u8 req[DA_PROG_HDR_LEN + DA_PROG_CMD_LEN];
++	const u8 *data;
++	size_t data_len;
++	size_t echo_pos;
++	u8 rhdr[DA_PROG_HDR_LEN];
++	size_t rhdr_pos;
++	size_t rlen;
++	size_t rlen_max;
++	size_t rpos;
++	u32 crc;
++	u8 status[DA_PROG_STATUS_MAX];
++	const u8 *expect;
++	bool mismatch;
++	unsigned long end;
++};
++
++struct btda_dev {
++	struct hci_dev *hdev;
++	struct serdev_device *serdev;
++	struct gpio_desc *reset;
++	struct gpio_desc *boot;
++	const char *fw_name;
++	bdaddr_t bdaddr;
++	enum da_flash_state flash_state;
++	bool fw_absent_logged;
++	unsigned int sync_tries;
++	unsigned long sync_end;
++	unsigned long rx_jiffies;
++
++	struct work_struct tx_work;
++	unsigned long tx_state;
++	struct sk_buff_head txq;
++
++	/* Protects the receive state against the boot steps and the flush */
++	struct mutex rx_lock;
++	enum da_state state;
++	struct sk_buff *rx_skb;
++
++	enum da_boot_step step;
++	struct completion step_done;
++	int step_result;
++	bool echo;
++	u8 hdr[3];
++	size_t hdr_pos;
++	const u8 *img;
++	size_t img_len;
++	size_t img_pos;
++	u8 checksum;
++	size_t ready_pos;
++	struct btda_prog_xfer prog;
++
++	struct hci_uart hu;
++};
++
++static const u8 btda_ready_evt[] = { HCI_EVENT_PKT, HCI_EV_CMD_COMPLETE, 0x04,
++				     0x06, 0x00, 0x00, 0x00 };
++
++/* AN-B-001 SPI boot header, followed by the image length */
++static const u8 btda_flash_magic[] = { 0x70, 0x50, 0x00, 0x00, 0x00, 0x00 };
++
++static void btda_boot_done(struct btda_dev *bdev, int result)
++{
++	bdev->step_result = result;
++	bdev->step = DA_BOOT_DONE;
++}
++
++static void btda_prog_rx(struct btda_dev *bdev, u8 c)
++{
++	struct btda_prog_xfer *x = &bdev->prog;
++	size_t req_len = sizeof(x->req);
++
++	if (bdev->echo && x->echo_pos < req_len + x->data_len) {
++		u8 sent = x->echo_pos < req_len ? x->req[x->echo_pos] :
++						  x->data[x->echo_pos - req_len];
++
++		x->echo_pos++;
++		if (c != sent)
++			btda_boot_done(bdev, -EILSEQ);
++		return;
++	}
++
++	if (x->rhdr_pos < sizeof(x->rhdr)) {
++		x->rhdr[x->rhdr_pos++] = c;
++		if (x->rhdr_pos < sizeof(x->rhdr))
++			return;
++		x->rlen = get_unaligned_be16(x->rhdr);
++		if (!x->rlen || x->rlen > x->rlen_max)
++			btda_boot_done(bdev, -EPROTO);
++		return;
++	}
++
++	x->crc = crc32_le(x->crc, &c, 1);
++	if (x->rpos < sizeof(x->status))
++		x->status[x->rpos] = c;
++	if (x->rpos && x->expect && c != x->expect[x->rpos - 1])
++		x->mismatch = true;
++	if (++x->rpos < x->rlen)
++		return;
++
++	btda_boot_done(bdev, ~x->crc == get_unaligned_be32(x->rhdr + 2) ?
++			     0 : -EBADMSG);
++}
++
++/*
++ * Called with rx_lock held. In 1-wire boot mode the host receives each byte
++ * that it sends, so the parser checks the echo before the reply of the chip.
++ */
++static void btda_boot_rx(struct btda_dev *bdev, const u8 *data, size_t count)
++{
++	size_t i;
++
++	for (i = 0; i < count && bdev->step != DA_BOOT_DONE; i++) {
++		u8 c = data[i];
++
++		switch (bdev->step) {
++		case DA_BOOT_STX:
++			if (c == DA_ROM_STX)
++				btda_boot_done(bdev, 0);
++			break;
++		case DA_BOOT_HDR:
++			/* A reply of the ROM is ACK or NACK, never SOH */
++			if (bdev->hdr_pos == 0 && c == DA_ROM_SOH)
++				bdev->echo = true;
++			if (bdev->echo && bdev->hdr_pos < sizeof(bdev->hdr)) {
++				if (c != bdev->hdr[bdev->hdr_pos++])
++					btda_boot_done(bdev, -EILSEQ);
++				break;
++			}
++			btda_boot_done(bdev, c == DA_ROM_ACK ? 0 : -EIO);
++			break;
++		case DA_BOOT_IMAGE:
++			if (bdev->echo && bdev->img_pos < bdev->img_len) {
++				if (c != bdev->img[bdev->img_pos++])
++					btda_boot_done(bdev, -EILSEQ);
++				break;
++			}
++			/* The checksum can equal STX, ACK or NACK; only its
++			 * position identifies it.
++			 */
++			btda_boot_done(bdev, c == bdev->checksum ? 0 : -EBADMSG);
++			break;
++		case DA_BOOT_READY:
++			/* Byte 3 is the command credit, a detail of the build */
++			if (bdev->ready_pos == 3 ||
++			    c == btda_ready_evt[bdev->ready_pos])
++				bdev->ready_pos++;
++			else
++				bdev->ready_pos = c == btda_ready_evt[0];
++			if (bdev->ready_pos == sizeof(btda_ready_evt))
++				btda_boot_done(bdev, 0);
++			break;
++		case DA_BOOT_PROG:
++			btda_prog_rx(bdev, c);
++			break;
++		case DA_BOOT_DONE:
++			break;
++		}
++	}
++
++	if (bdev->step == DA_BOOT_DONE)
++		complete(&bdev->step_done);
++}
++
++static const struct h4_recv_pkt btda_recv_pkts[] = {
++	{ H4_RECV_ACL,   .recv = hci_recv_frame },
++	{ H4_RECV_EVENT, .recv = hci_recv_frame },
++	{ H4_RECV_ISO,   .recv = hci_recv_frame },
++};
++
++static size_t btda_receive_buf(struct serdev_device *serdev, const u8 *data,
++			       size_t count)
++{
++	struct btda_dev *bdev = serdev_device_get_drvdata(serdev);
++
++	WRITE_ONCE(bdev->rx_jiffies, jiffies);
++	mutex_lock(&bdev->rx_lock);
++
++	switch (bdev->state) {
++	case DA_STATE_BOOT:
++		btda_boot_rx(bdev, data, count);
++		break;
++	case DA_STATE_HCI:
++		bdev->rx_skb = h4_recv_buf(&bdev->hu, bdev->rx_skb, data, count,
++					   btda_recv_pkts,
++					   ARRAY_SIZE(btda_recv_pkts));
++		if (IS_ERR(bdev->rx_skb)) {
++			bt_dev_err(bdev->hdev, "Frame reassembly failed (%ld)",
++				   PTR_ERR(bdev->rx_skb));
++			bdev->rx_skb = NULL;
++		}
++		bdev->hdev->stat.byte_rx += count;
++		break;
++	default:
++		break;
++	}
++
++	mutex_unlock(&bdev->rx_lock);
++
++	return count;
++}
++
++static void btda_tx_work(struct work_struct *work)
++{
++	struct btda_dev *bdev = container_of(work, struct btda_dev, tx_work);
++	struct serdev_device *serdev = bdev->serdev;
++	struct hci_dev *hdev = bdev->hdev;
++
++	while (1) {
++		clear_bit(DA_TX_STATE_WAKEUP, &bdev->tx_state);
++
++		while (1) {
++			struct sk_buff *skb = skb_dequeue(&bdev->txq);
++			int len;
++
++			if (!skb)
++				break;
++
++			len = serdev_device_write_buf(serdev, skb->data,
++						      skb->len);
++			hdev->stat.byte_tx += len;
++
++			skb_pull(skb, len);
++			if (skb->len > 0) {
++				skb_queue_head(&bdev->txq, skb);
++				break;
++			}
++
++			switch (hci_skb_pkt_type(skb)) {
++			case HCI_COMMAND_PKT:
++				hdev->stat.cmd_tx++;
++				break;
++			case HCI_ACLDATA_PKT:
++				hdev->stat.acl_tx++;
++				break;
++			case HCI_SCODATA_PKT:
++				hdev->stat.sco_tx++;
++				break;
++			}
++
++			kfree_skb(skb);
++		}
++
++		if (!test_bit(DA_TX_STATE_WAKEUP, &bdev->tx_state))
++			break;
++	}
++
++	clear_bit(DA_TX_STATE_ACTIVE, &bdev->tx_state);
++}
++
++static void btda_tx_wakeup(struct btda_dev *bdev)
++{
++	if (test_and_set_bit(DA_TX_STATE_ACTIVE, &bdev->tx_state))
++		set_bit(DA_TX_STATE_WAKEUP, &bdev->tx_state);
++
++	schedule_work(&bdev->tx_work);
++}
++
++static void btda_write_wakeup(struct serdev_device *serdev)
++{
++	struct btda_dev *bdev = serdev_device_get_drvdata(serdev);
++
++	/* serdev_device_write() of the boot image waits for this completion */
++	serdev_device_write_wakeup(serdev);
++
++	/* The close drains the TX work and must not see it scheduled again */
++	if (READ_ONCE(bdev->state) == DA_STATE_HCI)
++		btda_tx_wakeup(bdev);
++}
++
++static const struct serdev_device_ops btda_client_ops = {
++	.receive_buf = btda_receive_buf,
++	.write_wakeup = btda_write_wakeup,
++};
++
++static void btda_set_state(struct btda_dev *bdev, enum da_state state)
++{
++	mutex_lock(&bdev->rx_lock);
++	WRITE_ONCE(bdev->state, state);
++	bdev->step = DA_BOOT_DONE;
++	bdev->img = NULL;
++	kfree_skb(bdev->rx_skb);
++	bdev->rx_skb = NULL;
++	mutex_unlock(&bdev->rx_lock);
++}
++
++static void btda_arm(struct btda_dev *bdev, enum da_boot_step step)
++{
++	mutex_lock(&bdev->rx_lock);
++	reinit_completion(&bdev->step_done);
++	bdev->step = step;
++	bdev->step_result = -ETIMEDOUT;
++	bdev->ready_pos = 0;
++	WRITE_ONCE(bdev->rx_jiffies, jiffies);
++	mutex_unlock(&bdev->rx_lock);
++}
++
++static int btda_wait(struct btda_dev *bdev, unsigned int ms)
++{
++	int ret;
++
++	wait_for_completion_timeout(&bdev->step_done, msecs_to_jiffies(ms));
++
++	mutex_lock(&bdev->rx_lock);
++	ret = bdev->step_result;
++	bdev->step = DA_BOOT_DONE;
++	mutex_unlock(&bdev->rx_lock);
++
++	return ret;
++}
++
++static int btda_write(struct btda_dev *bdev, const u8 *buf, size_t len,
++		      unsigned int ms)
++{
++	ssize_t ret;
++
++	ret = serdev_device_write(bdev->serdev, buf, len, msecs_to_jiffies(ms));
++	if (ret < 0)
++		return ret;
++
++	return ret == len ? 0 : -ETIMEDOUT;
++}
++
++/* 10 bits per byte on the wire */
++static unsigned int btda_wire_ms(size_t len)
++{
++	return len * 10 * MSEC_PER_SEC / DA_ROM_BAUDRATE;
++}
++
++/*
++ * Resets the chip and waits for the first boot step. Only a ROM load
++ * connects the host TX to the 1-wire pin; a flash boot leaves the ROM
++ * unanswered, so the ROM goes on to the SPI flash.
++ */
++static int btda_chip_reset(struct btda_dev *bdev, unsigned int hold_ms,
++			   enum da_boot_step step, unsigned int ms)
++{
++	serdev_device_set_flow_control(bdev->serdev, false);
++	gpiod_set_value_cansleep(bdev->boot, step == DA_BOOT_STX);
++	gpiod_set_value_cansleep(bdev->reset, 1);
++	msleep(hold_ms);
++
++	mutex_lock(&bdev->rx_lock);
++	WRITE_ONCE(bdev->state, DA_STATE_BOOT);
++	bdev->step = DA_BOOT_DONE;
++	mutex_unlock(&bdev->rx_lock);
++
++	/* The ROM sends STX only once, so listen before the reset release */
++	btda_arm(bdev, step);
++	gpiod_set_value_cansleep(bdev->reset, 0);
++
++	return btda_wait(bdev, ms);
++}
++
++static int btda_chip_start(struct btda_dev *bdev, enum da_boot_step step,
++			   unsigned int ms)
++{
++	int err;
++
++	err = btda_chip_reset(bdev, DA_RESET_HOLD_MS, step, ms);
++	if (!err)
++		return 0;
++
++	/*
++	 * While the flash programmer uses the SPI flash, P0_0 acts as a
++	 * power-on reset pin. Renesas gives its time as up to 982 ms on a
++	 * hot chip.
++	 */
++	bt_dev_info(bdev->hdev, "No reply after reset (%d), retrying with a long reset pulse",
++		    err);
++	return btda_chip_reset(bdev, DA_RESET_HOLD_LONG_MS, step, ms);
++}
++
++/*
++ * Loads an image into RAM through the boot ROM. The chip runs the image
++ * after the final ACK. The 1-wire switch stays on for the caller.
++ */
++static int btda_rom_load(struct btda_dev *bdev, const u8 *data, size_t len)
++{
++	struct hci_dev *hdev = bdev->hdev;
++	unsigned int img_ms;
++	u8 ack = DA_ROM_ACK;
++	size_t i;
++	int err;
++
++	err = btda_chip_start(bdev, DA_BOOT_STX, DA_STX_MS);
++	if (err) {
++		bt_dev_err(hdev, "No boot ROM start byte (%d)", err);
++		return err;
++	}
++
++	/* Plus margin for the scheduling of the writes */
++	img_ms = btda_wire_ms(len) + 1000;
++
++	mutex_lock(&bdev->rx_lock);
++	bdev->echo = false;
++	bdev->hdr[0] = DA_ROM_SOH;
++	bdev->hdr[1] = len & 0xff;
++	bdev->hdr[2] = len >> 8;
++	bdev->hdr_pos = 0;
++	bdev->img = data;
++	bdev->img_len = len;
++	bdev->img_pos = 0;
++	bdev->checksum = 0;
++	for (i = 0; i < len; i++)
++		bdev->checksum ^= data[i];
++	mutex_unlock(&bdev->rx_lock);
++
++	btda_arm(bdev, DA_BOOT_HDR);
++	err = btda_write(bdev, bdev->hdr, sizeof(bdev->hdr), DA_ROM_REPLY_MS);
++	if (!err)
++		err = btda_wait(bdev, DA_ROM_REPLY_MS);
++	if (err) {
++		bt_dev_err(hdev, "Boot ROM rejected the header (%d)", err);
++		return err;
++	}
++
++	btda_arm(bdev, DA_BOOT_IMAGE);
++	err = btda_write(bdev, data, len, img_ms);
++	/*
++	 * The UART still holds the tail of the image. Wait on the checksum
++	 * itself: a poll for the end of the transmission can use up much of
++	 * the time the ROM allows for the final ACK.
++	 */
++	if (!err)
++		err = btda_wait(bdev, img_ms);
++	if (err) {
++		bt_dev_err(hdev, "Boot ROM download failed (%d)", err);
++		return err;
++	}
++
++	/* The HCI firmware sends its ready event soon after the final ACK */
++	btda_arm(bdev, DA_BOOT_READY);
++	err = btda_write(bdev, &ack, 1, DA_ROM_REPLY_MS);
++	if (err)
++		return err;
++	serdev_device_wait_until_sent(bdev->serdev,
++				      msecs_to_jiffies(DA_ROM_REPLY_MS));
++
++	return 0;
++}
++
++static int btda_ram_boot(struct btda_dev *bdev, const struct firmware *fw)
++{
++	int err;
++
++	err = btda_rom_load(bdev, fw->data, fw->size);
++	/* The firmware drives the 1-wire pin as its UART TX from here on */
++	gpiod_set_value_cansleep(bdev->boot, 0);
++	if (err)
++		return err;
++
++	err = btda_wait(bdev, DA_READY_MS);
++	if (err)
++		bt_dev_err(bdev->hdev, "No ready event from the firmware (%d)",
++			   err);
++
++	return err;
++}
++
++static int btda_flash_boot(struct btda_dev *bdev)
++{
++	int err;
++
++	err = btda_chip_start(bdev, DA_BOOT_READY, DA_READY_MS);
++	if (err)
++		bt_dev_err(bdev->hdev, "No ready event from the module flash (%d)",
++			   err);
++
++	return err;
++}
++
++static int btda_prog_send(struct btda_dev *bdev, u8 action, u32 addr,
++			  u16 size, const u8 *data, const u8 *expect,
++			  unsigned int ms)
++{
++	struct btda_prog_xfer *x = &bdev->prog;
++	u8 *cmd = x->req + DA_PROG_HDR_LEN;
++	size_t data_len = data ? size : 0;
++	u32 crc;
++	int err;
++
++	mutex_lock(&bdev->rx_lock);
++	memset(x, 0, sizeof(*x));
++	cmd[0] = action;
++	put_unaligned_be32(addr, cmd + 1);
++	put_unaligned_be16(size, cmd + 5);
++	crc = crc32_le(~0U, cmd, DA_PROG_CMD_LEN);
++	if (data_len)
++		crc = crc32_le(crc, data, data_len);
++	crc = ~crc;
++	put_unaligned_be16(DA_PROG_CMD_LEN + data_len, x->req);
++	put_unaligned_be32(crc, x->req + 2);
++	x->data = data;
++	x->data_len = data_len;
++	x->expect = expect;
++	x->rlen_max = expect ? size + 1 : DA_PROG_STATUS_MAX;
++	x->crc = ~0U;
++	mutex_unlock(&bdev->rx_lock);
++
++	btda_arm(bdev, DA_BOOT_PROG);
++	err = btda_write(bdev, x->req, sizeof(x->req), ms);
++	if (!err && data_len)
++		err = btda_write(bdev, data, data_len, ms);
++
++	return err;
++}
++
++static bool btda_transport_err(int err)
++{
++	return err == -ETIMEDOUT || err == -EILSEQ || err == -EPROTO ||
++	       err == -EBADMSG;
++}
++
++/* Returns false if bytes still arrive after ms */
++static bool btda_wait_quiet(struct btda_dev *bdev, unsigned int ms)
++{
++	unsigned long quiet = msecs_to_jiffies(DA_PROG_QUIET_MS);
++	unsigned long end = jiffies + msecs_to_jiffies(ms);
++
++	while (time_before(jiffies, READ_ONCE(bdev->rx_jiffies) + quiet)) {
++		if (time_after(jiffies, end))
++			return false;
++		msleep(DA_PROG_QUIET_MS / 5);
++	}
++
++	return true;
++}
++
++/*
++ * After a lost echo or reply byte, the programmer can still be busy with the
++ * command, and it reads no UART during an SPI operation. The deadline of the
++ * command passes first, then the line must go quiet.
++ */
++static bool btda_prog_settle(struct btda_dev *bdev)
++{
++	long left = (long)(bdev->prog.end - jiffies);
++
++	if (left > 0)
++		msleep(jiffies_to_msecs(left));
++
++	return btda_wait_quiet(bdev, DA_PROG_MARGIN_MS);
++}
++
++static bool btda_prog_retry(struct btda_dev *bdev, int err, unsigned int try)
++{
++	return btda_transport_err(err) && try < DA_PROG_TRIES &&
++	       time_before(jiffies, bdev->sync_end) && btda_prog_settle(bdev);
++}
++
++static int btda_prog_try(struct btda_dev *bdev, u8 action, u32 addr,
++			 u16 size, const u8 *data, const u8 *expect,
++			 u8 want, unsigned int ms)
++{
++	struct btda_prog_xfer *x = &bdev->prog;
++	int err;
++
++	err = btda_prog_send(bdev, action, addr, size, data, expect, ms);
++	if (err) {
++		btda_wait(bdev, 0);
++		/* A partial request leaves the programmer inside a packet */
++		bt_dev_err(bdev->hdev, "Flash programmer command 0x%02x not sent (%d)",
++			   action, err);
++		return -EIO;
++	}
++
++	x->end = jiffies + msecs_to_jiffies(ms);
++	err = btda_wait(bdev, ms);
++	if (err) {
++		bt_dev_warn(bdev->hdev, "Flash programmer command 0x%02x failed (%d): echo %zu of %zu, reply %zu of %zu",
++			    action, err, x->echo_pos,
++			    sizeof(x->req) + x->data_len,
++			    x->rhdr_pos + x->rpos, DA_PROG_HDR_LEN + x->rlen);
++		return err;
++	}
++
++	if (x->status[0] == want)
++		return 0;
++
++	if (x->status[0] == DA_PROG_INVALID_CRC) {
++		bt_dev_warn(bdev->hdev, "Flash programmer rejected the CRC of command 0x%02x",
++			    action);
++		return -EBADMSG;
++	}
++
++	bt_dev_err(bdev->hdev, "Flash programmer command 0x%02x: status 0x%02x, code 0x%08x",
++		   action, x->status[0],
++		   x->rlen >= DA_PROG_STATUS_MAX ?
++		   get_unaligned_be32(x->status + 1) : 0);
++	return -EIO;
++}
++
++/* For a read or an erase only; btda_flash_write() repeats a failed write */
++static int btda_prog_cmd(struct btda_dev *bdev, u8 action, u32 addr,
++			 u16 size, const u8 *expect, u8 want, unsigned int ms)
++{
++	unsigned int try;
++	int err;
++
++	for (try = 1; ; try++) {
++		err = btda_prog_try(bdev, action, addr, size, NULL, expect,
++				    want, ms);
++		if (!btda_prog_retry(bdev, err, try))
++			return err;
++	}
++}
++
++static int btda_flash_compare(struct btda_dev *bdev, const u8 *img,
++			      size_t len, bool *same)
++{
++	size_t off, n;
++	int err;
++
++	*same = false;
++
++	for (off = 0; off < len; off += n) {
++		n = min_t(size_t, len - off, DA_PROG_CHUNK);
++		err = btda_prog_cmd(bdev, DA_PROG_SPI_READ, off, n, img + off,
++				    DA_PROG_CONTENTS,
++				    btda_wire_ms(n) + DA_PROG_MARGIN_MS);
++		if (err)
++			return err;
++		if (bdev->prog.rlen != n + 1)
++			return -EIO;
++		if (bdev->prog.mismatch)
++			return 0;
++	}
++
++	*same = true;
++	return 0;
++}
++
++static int btda_flash_write_at(struct btda_dev *bdev, const u8 *img,
++			       size_t start, size_t end)
++{
++	size_t off, n;
++	int err;
++
++	for (off = start; off < end; off += n) {
++		n = min_t(size_t, end - off, DA_PROG_CHUNK);
++		err = btda_prog_try(bdev, DA_PROG_SPI_WRITE, off, n, img + off,
++				    NULL, DA_PROG_OK,
++				    btda_wire_ms(n) + DA_PROG_MARGIN_MS);
++		if (err)
++			return err;
++	}
++
++	return 0;
++}
++
++/*
++ * The boot header goes in last. Until then the flash has no boot signature,
++ * so an interrupted write never leaves the ROM a partial image to run. The
++ * flash datasheet gives no guarantee for a second program of a page without
++ * an erase, so a failed write repeats from the erase.
++ */
++static int btda_flash_write(struct btda_dev *bdev, const u8 *img, size_t len)
++{
++	unsigned int sectors = DIV_ROUND_UP(len, DA_FLASH_SECTOR);
++	unsigned int try;
++	int err;
++
++	for (try = 1; ; try++) {
++		err = btda_prog_cmd(bdev, DA_PROG_SPI_ERASE_BLOCK, 0, sectors,
++				    NULL, DA_PROG_OK,
++				    sectors * DA_PROG_ERASE_MS +
++				    DA_PROG_MARGIN_MS);
++		if (!err)
++			err = btda_flash_write_at(bdev, img, DA_FLASH_HDR_LEN,
++						  len);
++		if (!err)
++			err = btda_flash_write_at(bdev, img, 0,
++						  DA_FLASH_HDR_LEN);
++		if (!btda_prog_retry(bdev, err, try))
++			return err;
++	}
++}
++
++/*
++ * The watchdog reset of the programmer makes P0_0 a normal reset pin again,
++ * so the next reset needs no long pulse. The command has no reply. If the
++ * programmer still sends, the reset waits for the next setup and its long
++ * reset pulse.
++ */
++static void btda_prog_reset(struct btda_dev *bdev)
++{
++	if (!btda_wait_quiet(bdev, DA_PROG_MARGIN_MS))
++		return;
++	if (btda_prog_send(bdev, DA_PROG_PLATFORM_RESET, 0, 0, NULL, NULL,
++			   DA_ROM_REPLY_MS))
++		return;
++
++	serdev_device_wait_until_sent(bdev->serdev,
++				      msecs_to_jiffies(DA_ROM_REPLY_MS));
++	msleep(DA_PROG_START_MS);
++}
++
++static int btda_flash_update(struct btda_dev *bdev, const u8 *img,
++			     size_t len)
++{
++	struct hci_dev *hdev = bdev->hdev;
++	bool same;
++	int err;
++
++	err = btda_flash_compare(bdev, img, len, &same);
++	if (err)
++		return err;
++	if (same) {
++		bt_dev_info(hdev, "Module flash holds the firmware");
++		return 0;
++	}
++
++	bt_dev_info(hdev, "Writing the firmware to the module flash");
++	err = btda_flash_write(bdev, img, len);
++	if (!err)
++		err = btda_flash_compare(bdev, img, len, &same);
++	if (!err && !same)
++		err = -EIO;
++
++	return err;
++}
++
++static int btda_flash_sync(struct btda_dev *bdev, const struct firmware *fw)
++{
++	struct hci_dev *hdev = bdev->hdev;
++	const struct firmware *prog;
++	size_t len = DA_FLASH_HDR_LEN + fw->size;
++	u8 *img;
++	int err;
++
++	if (request_firmware_direct(&prog, DA_FW_PROGRAMMER,
++				    &bdev->serdev->dev)) {
++		bt_dev_info(hdev, "No flash programmer %s, loading the firmware into RAM",
++			    DA_FW_PROGRAMMER);
++		return -ENOENT;
++	}
++
++	if (!prog->size || prog->size > DA_FW_MAX_SIZE) {
++		bt_dev_err(hdev, "Invalid flash programmer size %zu",
++			   prog->size);
++		err = -EINVAL;
++		goto out;
++	}
++
++	img = kvmalloc(len, GFP_KERNEL);
++	if (!img) {
++		err = -ENOMEM;
++		goto out;
++	}
++
++	memcpy(img, btda_flash_magic, sizeof(btda_flash_magic));
++	put_unaligned_be16(fw->size, img + sizeof(btda_flash_magic));
++	memcpy(img + DA_FLASH_HDR_LEN, fw->data, fw->size);
++
++	bdev->sync_end = jiffies + msecs_to_jiffies(DA_SYNC_MAX_MS);
++	err = btda_rom_load(bdev, prog->data, prog->size);
++	if (!err) {
++		msleep(DA_PROG_START_MS);
++		err = btda_flash_update(bdev, img, len);
++		btda_prog_reset(bdev);
++	}
++
++	kvfree(img);
++out:
++	btda_set_state(bdev, DA_STATE_OFF);
++	gpiod_set_value_cansleep(bdev->boot, 0);
++	release_firmware(prog);
++
++	if (err)
++		bt_dev_err(hdev, "Module flash update failed (%d), loading the firmware into RAM",
++			   err);
++
++	return err;
++}
++
++static int btda_boot(struct btda_dev *bdev, const struct firmware *fw)
++{
++	int err;
++
++	if (!fw)
++		return btda_flash_boot(bdev);
++
++	if (bdev->flash_state == DA_FLASH_UNKNOWN) {
++		err = btda_flash_sync(bdev, fw);
++		if (!err)
++			bdev->flash_state = DA_FLASH_SYNCED;
++		else if (!btda_transport_err(err) ||
++			 ++bdev->sync_tries >= DA_SYNC_TRIES)
++			bdev->flash_state = DA_FLASH_UNUSED;
++		else
++			bt_dev_info(bdev->hdev, "Trying the module flash update again at the next power-on");
++	}
++
++	if (bdev->flash_state != DA_FLASH_SYNCED)
++		return btda_ram_boot(bdev, fw);
++
++	err = btda_flash_boot(bdev);
++	if (!err)
++		return 0;
++
++	bt_dev_warn(bdev->hdev, "Loading the firmware into RAM from now on");
++	bdev->flash_state = DA_FLASH_UNUSED;
++	return btda_ram_boot(bdev, fw);
++}
++
++static void btda_read_version(struct btda_dev *bdev)
++{
++	struct hci_dev *hdev = bdev->hdev;
++	struct sk_buff *skb;
++
++	skb = __hci_cmd_sync(hdev, DA_OP_READ_VERSION, 0, NULL,
++			     HCI_INIT_TIMEOUT);
++	if (IS_ERR(skb)) {
++		bt_dev_warn(hdev, "Reading the firmware version failed (%ld)",
++			    PTR_ERR(skb));
++		return;
++	}
++
++	if (skb->len < 3 || skb->data[0]) {
++		bt_dev_warn(hdev, "Unexpected firmware version reply");
++		kfree_skb(skb);
++		return;
++	}
++
++	bt_dev_info(hdev, "Firmware %u.%02u, built %.*s", skb->data[1],
++		    skb->data[2], (int)(skb->len - 3), skb->data + 3);
++	kfree_skb(skb);
++}
++
++/*
++ * The address takes effect at the next HCI Reset, which the core sends in
++ * hci_init_sync() after the setup. An address that the stock command 0xfc32
++ * sets does not survive that reset.
++ */
++static int btda_set_bdaddr(struct hci_dev *hdev, const bdaddr_t *bdaddr)
++{
++	int err;
++
++	err = __hci_cmd_sync_status(hdev, DA_OP_SET_BDADDR, sizeof(*bdaddr),
++				    bdaddr, HCI_INIT_TIMEOUT);
++	if (err)
++		bt_dev_err(hdev, "Setting the device address failed (%d)", err);
++
++	return err;
++}
++
++static int btda_setup(struct hci_dev *hdev)
++{
++	struct btda_dev *bdev = hci_get_drvdata(hdev);
++	const struct firmware *fw;
++	int err;
++
++	if (request_firmware_direct(&fw, bdev->fw_name, &bdev->serdev->dev) &&
++	    !bdev->fw_absent_logged) {
++		bt_dev_info(hdev, "No firmware %s, booting the module flash",
++			    bdev->fw_name);
++		bdev->fw_absent_logged = true;
++	}
++
++	if (fw && (!fw->size || fw->size > DA_FW_MAX_SIZE)) {
++		bt_dev_err(hdev, "Invalid firmware size %zu", fw->size);
++		err = -EINVAL;
++		goto out;
++	}
++
++	err = btda_boot(bdev, fw);
++	if (err)
++		goto out;
++
++	serdev_device_set_flow_control(bdev->serdev, true);
++	btda_set_state(bdev, DA_STATE_HCI);
++
++	btda_read_version(bdev);
++
++	/*
++	 * The quirk stays set and keeps the controller unconfigured, so it
++	 * marks only an unreadable address. A failed command fails the setup,
++	 * and the next power-on tries again.
++	 */
++	if (!bacmp(&bdev->bdaddr, BDADDR_NONE))
++		hci_set_quirk(hdev, HCI_QUIRK_INVALID_BDADDR);
++	else if (bacmp(&bdev->bdaddr, BDADDR_ANY))
++		err = btda_set_bdaddr(hdev, &bdev->bdaddr);
++
++out:
++	/* The boot parser holds a pointer into the firmware */
++	if (err)
++		btda_set_state(bdev, DA_STATE_OFF);
++	release_firmware(fw);
++	return err;
++}
++
++static int btda_open(struct hci_dev *hdev)
++{
++	struct btda_dev *bdev = hci_get_drvdata(hdev);
++	int err;
++
++	err = serdev_device_open(bdev->serdev);
++	if (err) {
++		bt_dev_err(hdev, "Unable to open UART device %s",
++			   dev_name(&bdev->serdev->dev));
++		return err;
++	}
++
++	serdev_device_set_baudrate(bdev->serdev, DA_ROM_BAUDRATE);
++	serdev_device_set_flow_control(bdev->serdev, false);
++	btda_set_state(bdev, DA_STATE_OFF);
++
++	return 0;
++}
++
++static int btda_flush(struct hci_dev *hdev)
++{
++	struct btda_dev *bdev = hci_get_drvdata(hdev);
++
++	/* A running TX work can put the rest of a frame back in the queue */
++	cancel_work_sync(&bdev->tx_work);
++	skb_queue_purge(&bdev->txq);
++	serdev_device_write_flush(bdev->serdev);
++
++	mutex_lock(&bdev->rx_lock);
++	kfree_skb(bdev->rx_skb);
++	bdev->rx_skb = NULL;
++	mutex_unlock(&bdev->rx_lock);
++
++	return 0;
++}
++
++static int btda_close(struct hci_dev *hdev)
++{
++	struct btda_dev *bdev = hci_get_drvdata(hdev);
++
++	/* The state stops the write wakeup from scheduling more TX work */
++	btda_set_state(bdev, DA_STATE_OFF);
++	cancel_work_sync(&bdev->tx_work);
++	skb_queue_purge(&bdev->txq);
++	serdev_device_write_flush(bdev->serdev);
++
++	/*
++	 * The chip in reset does not drive RTS. Without flow control the
++	 * UART FIFO drains, instead of holding the close until it times out.
++	 */
++	serdev_device_set_flow_control(bdev->serdev, false);
++	gpiod_set_value_cansleep(bdev->reset, 1);
++	gpiod_set_value_cansleep(bdev->boot, 0);
++
++	serdev_device_close(bdev->serdev);
++	cancel_work_sync(&bdev->tx_work);
++
++	return 0;
++}
++
++static int btda_send_frame(struct hci_dev *hdev, struct sk_buff *skb)
++{
++	struct btda_dev *bdev = hci_get_drvdata(hdev);
++
++	memcpy(skb_push(skb, 1), &hci_skb_pkt_type(skb), 1);
++	skb_queue_tail(&bdev->txq, skb);
++	btda_tx_wakeup(bdev);
++
++	return 0;
++}
++
++static void btda_reset(struct hci_dev *hdev)
++{
++	struct btda_dev *bdev = hci_get_drvdata(hdev);
++
++	/*
++	 * The core also calls this on a command timeout during the setup. A
++	 * reset there would restart the setup and loop on a silent chip.
++	 */
++	if (!test_bit(HCI_UP, &hdev->flags))
++		return;
++
++	bt_dev_err(hdev, "Command timeout, resetting the controller");
++	gpiod_set_value_cansleep(bdev->reset, 1);
++	hci_reset_dev(hdev);
++}
++
++static int btda_read_nvmem_bdaddr(struct btda_dev *bdev)
++{
++	struct device *dev = &bdev->serdev->dev;
++	struct nvmem_cell *cell;
++	bdaddr_t *bdaddr;
++	size_t len;
++	int err;
++
++	bacpy(&bdev->bdaddr, BDADDR_ANY);
++
++	cell = nvmem_cell_get(dev, "bd-address");
++	if (IS_ERR(cell)) {
++		err = PTR_ERR(cell);
++		if (err == -EPROBE_DEFER)
++			return err;
++		if (err != -ENOENT && err != -EOPNOTSUPP) {
++			dev_warn(dev, "Failed to get the bd-address nvmem cell (%d)\n",
++				 err);
++			bacpy(&bdev->bdaddr, BDADDR_NONE);
++		}
++		return 0;
++	}
++
++	bdaddr = nvmem_cell_read(cell, &len);
++	nvmem_cell_put(cell);
++	if (IS_ERR(bdaddr)) {
++		dev_err(dev, "Failed to read the bd-address nvmem cell\n");
++		return PTR_ERR(bdaddr);
++	}
++
++	if (len != sizeof(*bdaddr)) {
++		dev_err(dev, "Invalid bd-address nvmem cell length %zu\n", len);
++		kfree(bdaddr);
++		return -EINVAL;
++	}
++
++	/* The nvmem cell holds the most significant byte first */
++	baswap(&bdev->bdaddr, bdaddr);
++	kfree(bdaddr);
++
++	return 0;
++}
++
++static int btda_probe(struct serdev_device *serdev)
++{
++	struct device *dev = &serdev->dev;
++	struct btda_dev *bdev;
++	struct hci_dev *hdev;
++	int err;
++
++	bdev = devm_kzalloc(dev, sizeof(*bdev), GFP_KERNEL);
++	if (!bdev)
++		return -ENOMEM;
++
++	bdev->serdev = serdev;
++	serdev_device_set_drvdata(serdev, bdev);
++	serdev_device_set_client_ops(serdev, &btda_client_ops);
++
++	bdev->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(bdev->reset))
++		return dev_err_probe(dev, PTR_ERR(bdev->reset),
++				     "Failed to get the reset GPIO\n");
++
++	bdev->boot = devm_gpiod_get_optional(dev, "boot", GPIOD_OUT_LOW);
++	if (IS_ERR(bdev->boot))
++		return dev_err_probe(dev, PTR_ERR(bdev->boot),
++				     "Failed to get the boot GPIO\n");
++
++	bdev->fw_name = DA_FW_DEFAULT;
++	device_property_read_string(dev, "firmware-name", &bdev->fw_name);
++
++	err = btda_read_nvmem_bdaddr(bdev);
++	if (err)
++		return err;
++
++	err = devm_mutex_init(dev, &bdev->rx_lock);
++	if (err)
++		return err;
++
++	init_completion(&bdev->step_done);
++	INIT_WORK(&bdev->tx_work, btda_tx_work);
++	skb_queue_head_init(&bdev->txq);
++
++	hdev = hci_alloc_dev();
++	if (!hdev)
++		return -ENOMEM;
++
++	bdev->hdev = hdev;
++	bdev->hu.hdev = hdev;
++
++	hdev->bus = HCI_UART;
++	hci_set_drvdata(hdev, bdev);
++	SET_HCIDEV_DEV(hdev, dev);
++
++	hdev->manufacturer = DA_MANUFACTURER_DIALOG;
++	hdev->open = btda_open;
++	hdev->close = btda_close;
++	hdev->flush = btda_flush;
++	hdev->setup = btda_setup;
++	hdev->send = btda_send_frame;
++	hdev->set_bdaddr = btda_set_bdaddr;
++	hdev->reset = btda_reset;
++
++	hci_set_quirk(hdev, HCI_QUIRK_NON_PERSISTENT_SETUP);
++	if (!bacmp(&bdev->bdaddr, BDADDR_ANY) &&
++	    device_property_present(dev, "local-bd-address"))
++		hci_set_quirk(hdev, HCI_QUIRK_USE_BDADDR_PROPERTY);
++
++	err = hci_register_dev(hdev);
++	if (err < 0) {
++		dev_err(dev, "Can't register HCI device\n");
++		hci_free_dev(hdev);
++		return err;
++	}
++
++	return 0;
++}
++
++static void btda_remove(struct serdev_device *serdev)
++{
++	struct btda_dev *bdev = serdev_device_get_drvdata(serdev);
++
++	hci_unregister_dev(bdev->hdev);
++	hci_free_dev(bdev->hdev);
++}
++
++static const struct of_device_id btda_of_match[] = {
++	{ .compatible = "dlg,da14531" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, btda_of_match);
++
++static struct serdev_device_driver btda_driver = {
++	.probe = btda_probe,
++	.remove = btda_remove,
++	.driver = {
++		.name = "btda1453x",
++		.of_match_table = btda_of_match,
++	},
++};
++
++module_serdev_device_driver(btda_driver);
++
++MODULE_DESCRIPTION("Renesas DA1453x Bluetooth HCI UART driver");
++MODULE_FIRMWARE(DA_FW_DEFAULT);
++MODULE_FIRMWARE(DA_FW_PROGRAMMER);
++MODULE_LICENSE("GPL");

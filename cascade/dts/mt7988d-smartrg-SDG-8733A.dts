@@ -38,22 +38,6 @@
 		};
 	};
 
-	gpio_export: gpio-export {
-		compatible = "gpio-export";
-
-		bluetooth_reset: bluetooth-reset {
-			gpio-export,name = "bt_reset";
-			gpio-export,direction_may_change;
-			gpios = <&pio 36 GPIO_ACTIVE_HIGH>;
-		};
-
-		bluetooth_txrx_ctl: bluetooth-txrx-ctl {
-			gpio-export,name = "bt_txrx_ctl";
-			gpio-export,direction_may_change;
-			gpios = <&pio 37 GPIO_ACTIVE_HIGH>;
-		};
-	};
-
 	fan: pwm-fan {
 		compatible = "pwm-fan";
 		#cooling-cells = <2>;
@@ -252,7 +236,13 @@
 	pinctrl-0 = <&uart2_pins>;
 	status = "okay";
 
-	/* DA14531MOD Bluetooth */
+	bluetooth {
+		compatible = "dlg,da14531";
+		reset-gpios = <&pio 36 GPIO_ACTIVE_HIGH>;
+		boot-gpios = <&pio 37 GPIO_ACTIVE_HIGH>;
+		nvmem-cells = <&macaddr 0x0>;
+		nvmem-cell-names = "bd-address";
+	};
 };
 
 &switch {
