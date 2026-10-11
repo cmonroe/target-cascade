@@ -1,0 +1,67 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Sun, 11 Oct 2026 13:24:02 -0700
+Subject: [PATCH] netfilter: nf_flow_table: keep packet DSCP on fast path
+
+Flowtable patch 6408cdca652b ("net: netfilter: flowtable: Add the
+capability to offload dscp field") records the DSCP of the packet that
+creates a flow, for both directions, and the software fast path writes
+that value into every packet it forwards. A flow whose DSCP changes
+after its first packet, or whose directions carry different DSCPs,
+leaves the router with a wrong marking. With fraglist GRO only the
+head of a merged batch passes through the fast path, so one TCP stream
+leaves with two DSCPs; on a Wi-Fi egress that splits the stream over
+two TIDs of one access category and stream aggregation collapses.
+
+Forward DSCP as received. The hardware flow rule keeps its exact TOS
+match, so a packet with another DSCP misses the hardware entry and
+takes the software path unchanged.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ net/netfilter/nf_flow_table_ip.c |   14 --------------
+ 1 file changed, 14 deletions(-)
+
+--- a/net/netfilter/nf_flow_table_ip.c
++++ b/net/netfilter/nf_flow_table_ip.c
+@@ -385,7 +385,6 @@ static int nf_flow_offload_forward(struc
+ 	struct flow_offload *flow;
+ 	unsigned int thoff, mtu;
+ 	struct iphdr *iph;
+-	u8 dscp;
+ 
+ 	dir = tuplehash->tuple.dir;
+ 	flow = container_of(tuplehash, struct flow_offload, tuplehash[dir]);
+@@ -415,12 +414,6 @@ static int nf_flow_offload_forward(struc
+ 	iph = ip_hdr(skb);
+ 	nf_flow_nat_ip(flow, skb, thoff, dir, iph);
+ 
+-	dscp = FIELD_GET(INET_DSCP_MASK, ipv4_get_dsfield(iph));
+-	if (tuplehash->tuple.dscp != dscp)
+-		ipv4_change_dsfield(iph, INET_ECN_MASK,
+-				    FIELD_PREP(INET_DSCP_MASK,
+-					       tuplehash->tuple.dscp));
+-
+ 	ip_decrease_ttl(iph);
+ 	skb_clear_tstamp(skb);
+ 
+@@ -681,7 +674,6 @@ static int nf_flow_offload_ipv6_forward(
+ 	struct flow_offload *flow;
+ 	unsigned int thoff, mtu;
+ 	struct ipv6hdr *ip6h;
+-	u8 dscp;
+ 
+ 	dir = tuplehash->tuple.dir;
+ 	flow = container_of(tuplehash, struct flow_offload, tuplehash[dir]);
+@@ -710,12 +702,6 @@ static int nf_flow_offload_ipv6_forward(
+ 	ip6h = ipv6_hdr(skb);
+ 	nf_flow_nat_ipv6(flow, skb, dir, ip6h);
+ 
+-	dscp = FIELD_GET(INET_DSCP_MASK, ipv6_get_dsfield(ip6h));
+-	if (tuplehash->tuple.dscp != dscp)
+-		ipv6_change_dsfield(ip6h, INET_ECN_MASK,
+-				    FIELD_PREP(INET_DSCP_MASK,
+-					       tuplehash->tuple.dscp));
+-
+ 	ip6h->hop_limit--;
+ 	skb_clear_tstamp(skb);
+ 
