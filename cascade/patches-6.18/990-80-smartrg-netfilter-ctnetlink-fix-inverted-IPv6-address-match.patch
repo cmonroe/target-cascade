@@ -16,7 +16,11 @@ not use the tuple filter for -L, which is why this went unnoticed.
 
 Use ipv6_addr_equal() so the IPv6 branch mirrors the IPv4 one.
 
+Upstream commit 1ae2d094b020, merged into net-next. Drop this patch
+when the kernel carries that commit or its stable backport.
+
 Fixes: cb8aa9a3affb ("netfilter: ctnetlink: add kernel side filtering for dump")
+Link: https://lore.kernel.org/netfilter-devel/20260909144929.2688367-1-piotr@kubik.pl/
 Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 --- a/net/netfilter/nf_conntrack_netlink.c
 +++ b/net/netfilter/nf_conntrack_netlink.c
