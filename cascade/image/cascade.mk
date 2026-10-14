@@ -290,7 +290,13 @@ define Image/Flash/mkflash_emmc
 	else \
 		IMGFLAG=""; \
 	fi; \
-	mk_emmc_mfg_image.sh $${IMGFLAG} -e $(2) -r $(TARGET_DIR) -R $(BIN_DIR)/root.squashfs.bin -b $(BIN_DIR) -c $$CDT_IPK -d $$OUT_DIR/$(IMG_PREFIX)-polecat-emmc-mfg-$(2)-$(1).bin
+	bash -c "CDT=$(1) $(SRGRUN) IMGMETA $(BINNAME)"; \
+	if [ -f $(KDIR)/img_meta/metadata ]; then \
+		IMGMETA="-m $(KDIR)/img_meta"; \
+	else \
+		IMGMETA=""; \
+	fi; \
+	mk_emmc_mfg_image.sh $${IMGFLAG} $${IMGMETA} -e $(2) -r $(TARGET_DIR) -R $(BIN_DIR)/root.squashfs.bin -b $(BIN_DIR) -c $$CDT_IPK -d $$OUT_DIR/$(IMG_PREFIX)-polecat-emmc-mfg-$(2)-$(1).bin
 endef
 
 #
