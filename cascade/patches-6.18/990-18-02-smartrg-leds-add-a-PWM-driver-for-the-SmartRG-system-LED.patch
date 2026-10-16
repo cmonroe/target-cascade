@@ -1,0 +1,50 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 15 Oct 2026 14:25:31 -0700
+Subject: [PATCH] leds: add a PWM driver for the SmartRG system LED
+
+A board can drive the RGBW system LED from SoC PWM channels instead
+of the MCU on I2C. The driver keeps the sysfs contract of the MCU
+driver, so the scripts that set the LED states work unchanged. The
+contract covers the LED names, a brightness range of 0 to 254, and
+timer delays that select a pulse or a flash.
+
+One tick drives all channels from one time base, so channels that
+pulse together, such as red and blue for purple, stay in phase. The
+tick runs on a kthread worker at real-time priority, because normal
+tasks keep the CPUs busy during boot.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/leds/Kconfig  |   10 ++++++++++
+ drivers/leds/Makefile |    1 +
+ 2 files changed, 11 insertions(+)
+
+--- a/drivers/leds/Kconfig
++++ b/drivers/leds/Kconfig
+@@ -1038,6 +1038,16 @@ config LEDS_SMARTRG_LED
+ 	  To compile this driver as a module, choose M here: the module
+ 	  will be called leds-smartrg-system.
+ 
++config LEDS_SMARTRG_PWM
++	tristate "PWM LED support for Adtran SmartRG"
++	depends on LEDS_CLASS && PWM && OF
++	help
++	  This option enables support for the Adtran SmartRG system LED
++	  driven by SoC PWM channels instead of the system LED MCU.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called leds-smartrg-pwm.
++
+ comment "LED Triggers"
+ source "drivers/leds/trigger/Kconfig"
+ 
+--- a/drivers/leds/Makefile
++++ b/drivers/leds/Makefile
+@@ -86,6 +86,7 @@ obj-$(CONFIG_LEDS_QNAP_MCU)		+= leds-qna
+ obj-$(CONFIG_LEDS_REGULATOR)		+= leds-regulator.o
+ obj-$(CONFIG_LEDS_SC27XX_BLTC)		+= leds-sc27xx-bltc.o
+ obj-$(CONFIG_LEDS_SMARTRG_LED)		+= leds-smartrg-system.o
++obj-$(CONFIG_LEDS_SMARTRG_PWM)		+= leds-smartrg-pwm.o
+ obj-$(CONFIG_LEDS_ST1202)		+= leds-st1202.o
+ obj-$(CONFIG_LEDS_SUN50I_A100)		+= leds-sun50i-a100.o
+ obj-$(CONFIG_LEDS_SUNFIRE)		+= leds-sunfire.o
