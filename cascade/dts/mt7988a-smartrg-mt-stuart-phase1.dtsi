@@ -281,3 +281,15 @@
 &xsphy {
 	status = "okay";
 };
+
+&wed0 {
+	status = "okay";
+};
+
+&wed1 {
+	status = "okay";
+};
+
+&wed2 {
+	status = "okay";
+};

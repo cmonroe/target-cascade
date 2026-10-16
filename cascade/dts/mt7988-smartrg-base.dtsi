@@ -257,3 +257,19 @@
 &watchdog {
 	status = "okay";
 };
+
+/*
+ * WED is off unless a design enables it after validation; without a WED
+ * device mt7996e falls back to host DMA.
+ */
+&wed0 {
+	status = "disabled";
+};
+
+&wed1 {
+	status = "disabled";
+};
+
+&wed2 {
+	status = "disabled";
+};
