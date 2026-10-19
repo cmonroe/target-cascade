@@ -1,4 +1,4 @@
-From d8f8209343b3b5118f8cdf8c42b3720461111bd9 Mon Sep 17 00:00:00 2001
+From 06fddadf95b9b1a3fda41339f1f6c52081d05c49 Mon Sep 17 00:00:00 2001
 From: Piotr Kubik <piotr@kubik.pl>
 Date: Mon, 19 Oct 2026 16:15:46 +0200
 Subject: [PATCH 2/2] net: pse-pd: si3474: validate the channels of a PI
@@ -13,6 +13,13 @@ the driver sends every register access of a PI to the quad of its first
 channel, so such a PI enabled and measured the wrong channels.
 
 Reject both at probe.
+
+Discovered by an AI code review agent; no shipped device tree triggers
+it. Validated and tested on an SDG-9000 board (MediaTek MT7988A, two
+Si3474) with Linux 6.18 and a modified device tree: one chip with a
+channel at reg 8, the other with a 4-pair PI on channels 1 and 2. The
+driver now rejects both at probe, and the unmodified device tree still
+probes all eight PIs. No kernel selftest covers PSE hardware.
 
 Fixes: a2317231df4b ("net: pse-pd: Add Si3474 PSE controller driver")
 ---

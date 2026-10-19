@@ -1,4 +1,4 @@
-From 2c54e96e7fe253350ef633594deb2192ba7bc248 Mon Sep 17 00:00:00 2001
+From b6202e916b5fb5c05257f4bf0a3f6223cc6aab1d Mon Sep 17 00:00:00 2001
 From: Piotr Kubik <piotr@kubik.pl>
 Date: Mon, 19 Oct 2026 16:09:14 +0200
 Subject: [PATCH 1/2] net: pse-pd: si3474: keep detection enabled on the other
@@ -14,6 +14,16 @@ enabled, gets no power.
 
 Read the register and set the PI bits, as the PORT_MODE update above
 already does.
+
+Discovered by an AI code review agent. Confirmed on an SDG-9000 board
+(MediaTek MT7988A, two Si3474 in AUTO pin mode) with Linux 6.18: with
+both PIs of one quad disabled, enabling PI A and then PI B left
+DETECT_CLASS_ENABLE with the bits of PI B only, and a PD on PI A never
+got power. No kernel change was needed to reproduce it.
+
+Tested on the same board with the same sequence in both orders:
+DETECT_CLASS_ENABLE keeps the bits of both PIs, and the PD gets power.
+No kernel selftest covers PSE hardware.
 
 Fixes: a2317231df4b ("net: pse-pd: Add Si3474 PSE controller driver")
 ---
