@@ -1,0 +1,151 @@
+From 8ed63023742507b2bb296468fc0451f8ab4b5b7a Mon Sep 17 00:00:00 2001
+From: Piotr Kubik <piotr@kubik.pl>
+Date: Mon, 19 Oct 2026 18:33:50 +0200
+Subject: [PATCH 2/2] net: pse-pd: si3474: report searching and the PD class
+
+si3474_pi_get_pw_status() reported "disabled" for an enabled PI that
+delivers no power. IEEE 802.3-2022 30.9.1.1.5 reports "disabled" only
+for the DISABLED state of the PSE state diagram, that is, a PI that is
+administratively disabled. An enabled PI that waits for a PD is in
+another state, which the standard reports as "searching".
+
+Also report the class that the chip assigned to the PD, from
+CLASS_RESULTS. The chip assigns class 3 to a class 0 PD, so class 0 is
+never reported.
+
+Tested on an SDG-9000 board (MediaTek MT7988A, two Si3474 in AUTO pin
+mode) with Linux 6.18 and three PDs: an enabled PI with no PD reports
+"searching", and the PDs report the assigned classes 3 and 4.
+---
+ drivers/net/pse-pd/si3474.c | 73 ++++++++++++++++++++++++++++++-------
+ 1 file changed, 59 insertions(+), 14 deletions(-)
+
+--- a/drivers/net/pse-pd/si3474.c
++++ b/drivers/net/pse-pd/si3474.c
+@@ -131,6 +131,9 @@
+ #define PORT_MODE_REG 0x12
+ #define DETECT_CLASS_ENABLE_REG 0x14
+ 
++/* PORTn class results */
++#define CLASS_RESULTS_REG 0x4C
++
+ /* PORTn Current */
+ #define PORT1_CURRENT_LSB_REG 0x30
+ 
+@@ -204,28 +207,36 @@ static struct i2c_client *si3474_get_cha
+ 	return priv->client[si3474_chan_quad(chan)];
+ }
+ 
+-static int si3474_pi_get_admin_state(struct pse_controller_dev *pcdev, int id,
+-				     struct pse_admin_state *admin_state)
++/* Return 1 if PORT_MODE has a PI channel out of SHUTDOWN, 0 if not */
++static int si3474_pi_is_enabled(struct si3474_priv *priv, int id)
+ {
+-	struct si3474_priv *priv = to_si3474_priv(pcdev);
+-	struct i2c_client *client;
+-	bool is_enabled;
+ 	u8 chan0, chan1;
+ 	s32 ret;
+ 
+ 	si3474_get_channels(priv, id, &chan0, &chan1);
+-	client = si3474_get_chan_client(priv, chan0);
+ 
+-	ret = i2c_smbus_read_byte_data(client, PORT_MODE_REG);
++	ret = i2c_smbus_read_byte_data(si3474_get_chan_client(priv, chan0),
++				       PORT_MODE_REG);
++	if (ret < 0)
++		return ret;
++
++	return !!(ret & (CHAN_MASK(chan0) | CHAN_MASK(chan1)));
++}
++
++static int si3474_pi_get_admin_state(struct pse_controller_dev *pcdev, int id,
++				     struct pse_admin_state *admin_state)
++{
++	struct si3474_priv *priv = to_si3474_priv(pcdev);
++	int ret;
++
++	ret = si3474_pi_is_enabled(priv, id);
+ 	if (ret < 0) {
+ 		admin_state->c33_admin_state =
+ 			ETHTOOL_C33_PSE_ADMIN_STATE_UNKNOWN;
+ 		return ret;
+ 	}
+ 
+-	is_enabled = ret & (CHAN_MASK(chan0) | CHAN_MASK(chan1));
+-
+-	if (is_enabled)
++	if (ret)
+ 		admin_state->c33_admin_state =
+ 			ETHTOOL_C33_PSE_ADMIN_STATE_ENABLED;
+ 	else
+@@ -242,11 +253,18 @@ static int si3474_pi_get_pw_status(struc
+ 	struct i2c_client *client;
+ 	bool delivering;
+ 	u8 chan0, chan1;
++	int enabled;
+ 	s32 ret;
+ 
+ 	si3474_get_channels(priv, id, &chan0, &chan1);
+ 	client = si3474_get_chan_client(priv, chan0);
+ 
++	enabled = si3474_pi_is_enabled(priv, id);
++	if (enabled < 0) {
++		pw_status->c33_pw_status = ETHTOOL_C33_PSE_PW_D_STATUS_UNKNOWN;
++		return enabled;
++	}
++
+ 	ret = i2c_smbus_read_byte_data(client, POWER_STATUS_REG);
+ 	if (ret < 0) {
+ 		pw_status->c33_pw_status = ETHTOOL_C33_PSE_PW_D_STATUS_UNKNOWN;
+@@ -261,6 +279,9 @@ static int si3474_pi_get_pw_status(struc
+ 			ETHTOOL_C33_PSE_PW_D_STATUS_DELIVERING;
+ 	} else if (test_bit(id, &priv->fault_pis)) {
+ 		pw_status->c33_pw_status = ETHTOOL_C33_PSE_PW_D_STATUS_FAULT;
++	} else if (enabled) {
++		pw_status->c33_pw_status =
++			ETHTOOL_C33_PSE_PW_D_STATUS_SEARCHING;
+ 	} else {
+ 		pw_status->c33_pw_status = ETHTOOL_C33_PSE_PW_D_STATUS_DISABLED;
+ 	}
+@@ -268,6 +289,32 @@ static int si3474_pi_get_pw_status(struc
+ 	return 0;
+ }
+ 
++/* Class codes of CLASS_RESULTS, data sheet table 4.2. Class 0 is assigned
++ * as class 3, and "Class 4+ Type 1 limited" is demoted to class 3.
++ */
++static const u8 si3474_class_code_to_class[16] = {
++	[0x1] = 1, [0x2] = 2, [0x3] = 3, [0x4] = 4,
++	[0x8] = 5, [0x9] = 6, [0xa] = 7, [0xb] = 8,
++	[0xc] = 3, [0xd] = 5,
++};
++
++static int si3474_pi_get_pw_class(struct pse_controller_dev *pcdev, int id)
++{
++	struct si3474_priv *priv = to_si3474_priv(pcdev);
++	u8 chan0, chan1;
++	s32 ret;
++
++	si3474_get_channels(priv, id, &chan0, &chan1);
++
++	ret = i2c_smbus_read_byte_data(si3474_get_chan_client(priv, chan0),
++				       CLASS_RESULTS_REG + CHAN_IDX(chan0));
++	if (ret < 0)
++		return ret;
++
++	/* ASSIGNED_CLASS in the upper nibble; 0 while the PI has no PD */
++	return si3474_class_code_to_class[(ret >> 4) & 0xf];
++}
++
+ static int si3474_get_of_channels(struct si3474_priv *priv)
+ {
+ 	struct pse_pi *pi;
+@@ -645,6 +692,7 @@ static const struct pse_controller_ops s
+ 	.pi_get_voltage = si3474_pi_get_voltage,
+ 	.pi_get_admin_state = si3474_pi_get_admin_state,
+ 	.pi_get_pw_status = si3474_pi_get_pw_status,
++	.pi_get_pw_class = si3474_pi_get_pw_class,
+ };
+ 
+ #if IS_ENABLED(CONFIG_HWMON)
