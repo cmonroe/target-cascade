@@ -457,8 +457,9 @@
 };
 
 &xpon_mac {
-	nvmem-cells = <&onu_type_factory_1e0000>, <&macaddr 0x0>;
-	nvmem-cell-names = "onu_type", "pon_mac";
+	nvmem-cells = <&onu_type_factory_1e0000>, <&macaddr 0x0>,
+		      <&macaddr 0x3>;
+	nvmem-cell-names = "onu_type", "pon_mac", "iphost0_mac";
 
 	status = "okay";
 };
