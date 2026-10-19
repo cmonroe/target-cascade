@@ -1,7 +1,8 @@
-From a694ad17a26259d2f9b0f6fc272c44e2c0d53ba9 Mon Sep 17 00:00:00 2001
-From: Piotr Kubik <piotr.kubik@adtran.com>
-Date: Mon, 19 Oct 2026 14:32:16 +0200
-Subject: [PATCH] net: pse-pd: si3474: keep detection enabled on the other PIs
+From 2c54e96e7fe253350ef633594deb2192ba7bc248 Mon Sep 17 00:00:00 2001
+From: Piotr Kubik <piotr@kubik.pl>
+Date: Mon, 19 Oct 2026 16:09:14 +0200
+Subject: [PATCH 1/2] net: pse-pd: si3474: keep detection enabled on the other
+ PIs
 
 DETECT_CLASS_ENABLE holds the detection and classification bits of
 all four channels of a quad. si3474_pi_enable() wrote the register
