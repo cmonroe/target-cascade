@@ -1,0 +1,46 @@
+From: monish.v <monish.v@airoha.com>
+Date: Fri, 16 Oct 2026 17:34:15 +0800
+Subject: [PATCH] net: airoha: skip the rx copy only after 4 MiB
+
+iperf3 -P >= 6 --json fails with "JSON data length overflow" and
+"unable to receive results" while the Wi-Fi fastpath is enabled.
+sk_mark 0xAE000001 is set on every iperf3 socket, the control socket
+included, and MSG_TRUNC discarded the results JSON that iperf3 reads
+with an exact-length recv().
+
+kp_tcp_recvmsg_pre() now applies MSG_TRUNC only after the socket has
+received at least 4 MiB, so the low-volume control socket is excluded
+and the data streams keep zero-copy RX.
+
+Ported from Airoha BBU240010-147 (Change-Id
+I712b635557847af2defe4cab665233504239e86d), arht_kprobe.c part.
+
+Signed-off-by: Hoang Pham <hoang.pham@adtran.com>
+---
+ drivers/net/ethernet/airoha/arht_kprobe.c |    8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+--- a/drivers/net/ethernet/airoha/arht_kprobe.c
++++ b/drivers/net/ethernet/airoha/arht_kprobe.c
+@@ -41,6 +41,11 @@
+ 
+ 
+ #define SKIP_COPY_MIN_BYTES	 1024
++/* NOTE: bulk-volume gate. iperf3's control socket (params/results JSON,
++ * read with exact-length recv()) is also marked but only ever carries a
++ * few KB; data streams pass this within milliseconds. Raise it if
++ * --get-server-output with very many streams ever exceeds it. */
++#define SKIP_COPY_MIN_RX_BYTES	 (4U << 20)
+ 
+ /************************************************************************************************
+ *				   E X T E R N A L     D A T A	 D E C L A R A T I O N S
+@@ -176,6 +181,9 @@
+ 	}
+ 
+ 	tp = tcp_sk(sk);
++	if (READ_ONCE(tp->bytes_received) < SKIP_COPY_MIN_RX_BYTES)
++		return 0;
++
+ 	rcv_nxt = READ_ONCE(tp->rcv_nxt);
+ 	copied_seq = READ_ONCE(tp->copied_seq);
+ 	if (before(copied_seq, rcv_nxt))

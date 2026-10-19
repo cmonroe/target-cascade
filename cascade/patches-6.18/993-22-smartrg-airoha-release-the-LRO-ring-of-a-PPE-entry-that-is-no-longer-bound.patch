@@ -1,0 +1,43 @@
+From: Hoang Pham <hoang.pham@adtran.com>
+Date: Fri, 16 Oct 2026 13:30:00 -0500
+Subject: [PATCH] net: airoha: release the LRO ring of a PPE entry that is no
+ longer bound
+
+A local-in flow bound through arht_general_offload_bind() takes one of
+the 8 LRO ring slots of lro_ring_reserve. airoha_get_free_lro_ring()
+hands a taken slot to a new flow only when ppe_entry_is_valid() says
+the entry holding it has aged out, and that is only when the entry is
+INVALID or its NBQ changed.
+
+When a TCP connection closes, the PPE moves its entry from BIND to FIN
+and keeps the NBQ. arht_general_offload_unbind() only removes a BIND
+entry, so the FIN entry stays until the PPE ages it, and its slot
+stays taken. An 8-stream iperf3 run that starts within a few seconds
+of another one finds all 8 slots held by the FIN entries of the
+previous run, and every new flow is bound to ring 1, the metered
+default ring. node-perf runs the reverse test right after the forward
+one, and the reverse run gets 1 to 300 Mbit/s instead of 1.2 to
+1.5 Gbit/s.
+
+An entry that is not bound no longer steers its flow to the ring, so
+any state other than BIND now releases the slot.
+
+Signed-off-by: Hoang Pham <hoang.pham@adtran.com>
+---
+ drivers/net/ethernet/airoha/arht_ppe.c |    5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+--- a/drivers/net/ethernet/airoha/arht_ppe.c
++++ b/drivers/net/ethernet/airoha/arht_ppe.c
+@@ -3361,7 +3361,10 @@
+         return -1;
+     }
+     
+-    if((cur_state == AIROHA_FOE_STATE_INVALID) || (cur_nbq != (ring_idx <= LRO_RING_END ? ring_idx : ring_idx - LRO_RING_NUM)))
++    /* Only a bound entry still steers its flow to the ring. A closed TCP
++     * flow leaves its entry in FIN, and an unbound one in UNBIND, both with
++     * the old NBQ, so they release the ring as well. */
++    if((cur_state != AIROHA_FOE_STATE_BIND) || (cur_nbq != (ring_idx <= LRO_RING_END ? ring_idx : ring_idx - LRO_RING_NUM)))
+         return 1;
+     else
+         return 0;
