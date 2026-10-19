@@ -1,0 +1,44 @@
+From a694ad17a26259d2f9b0f6fc272c44e2c0d53ba9 Mon Sep 17 00:00:00 2001
+From: Piotr Kubik <piotr.kubik@adtran.com>
+Date: Mon, 19 Oct 2026 14:32:16 +0200
+Subject: [PATCH] net: pse-pd: si3474: keep detection enabled on the other PIs
+
+DETECT_CLASS_ENABLE holds the detection and classification bits of
+all four channels of a quad. si3474_pi_enable() wrote the register
+with the bits of its own PI only, so it cleared them for the other PI
+of the quad. In AUTO mode that PI keeps its admin state and a PD that
+already has power keeps it, but the port runs no new detection: a PD
+plugged in later, or one waiting for detection when the other PI is
+enabled, gets no power.
+
+Read the register and set the PI bits, as the PORT_MODE update above
+already does.
+
+Fixes: a2317231df4b ("net: pse-pd: Add Si3474 PSE controller driver")
+---
+ drivers/net/pse-pd/si3474.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/pse-pd/si3474.c b/drivers/net/pse-pd/si3474.c
+index 1845b9c51cf7..99e96f6bdefc 100644
+--- a/drivers/net/pse-pd/si3474.c
++++ b/drivers/net/pse-pd/si3474.c
+@@ -312,8 +312,13 @@ static int si3474_pi_enable(struct pse_controller_dev *pcdev, int id)
+ 	/* DETECT_CLASS_ENABLE must be set when using AUTO mode,
+ 	 * otherwise PI does not power up - datasheet section 2.10.2
+ 	 */
+-	val = CHAN_BIT(chan0) | CHAN_UPPER_BIT(chan0) |
+-	      CHAN_BIT(chan1) | CHAN_UPPER_BIT(chan1);
++	ret = i2c_smbus_read_byte_data(client, DETECT_CLASS_ENABLE_REG);
++	if (ret < 0)
++		return ret;
++
++	val = (u8)ret;
++	val |= CHAN_BIT(chan0) | CHAN_UPPER_BIT(chan0) |
++	       CHAN_BIT(chan1) | CHAN_UPPER_BIT(chan1);
+ 
+ 	ret = i2c_smbus_write_byte_data(client, DETECT_CLASS_ENABLE_REG, val);
+ 	if (ret)
+-- 
+2.55.0
+

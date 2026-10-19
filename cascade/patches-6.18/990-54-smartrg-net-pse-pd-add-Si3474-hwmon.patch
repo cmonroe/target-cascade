@@ -8,33 +8,17 @@ PSE part should still be operational.
 
 Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 ---
---- a/drivers/net/pse-pd/Makefile
-+++ b/drivers/net/pse-pd/Makefile
-@@ -5,5 +5,5 @@ obj-$(CONFIG_PSE_CONTROLLER) += pse_core
+--- a/drivers/net/pse-pd/si3474.c
++++ b/drivers/net/pse-pd/si3474.c
+@@ -631,6 +631,64 @@ static const struct pse_controller_ops s
+ 	.pi_get_pw_status = si3474_pi_get_pw_status,
+ };
  
- obj-$(CONFIG_PSE_REGULATOR) += pse_regulator.o
- obj-$(CONFIG_PSE_PD692X0) += pd692x0.o
--obj-$(CONFIG_PSE_SI3474) += si3474.o
-+obj-$(CONFIG_PSE_SI3474) += si3474.o si3474_hwmon.o
- obj-$(CONFIG_PSE_TPS23881) += tps23881.o
---- /dev/null
-+++ b/drivers/net/pse-pd/si3474_hwmon.c
-@@ -0,0 +1,66 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * HWMON Driver for the Skyworks Si3474 PoE PSE Controller
-+ *
-+ */
 +#if IS_REACHABLE(CONFIG_HWMON)
-+
 +#include <linux/hwmon.h>
-+#include <linux/i2c.h>
 +
-+#include "si3474.h"
-+
-+/* Misc registers */
-+#define TEMPERATURE_REG 0x2C
-+#define TEMP_SCALE_MILLIC 652 // 0.652 * 1000
++/* Approximate chip temperature in Centigrade is (TEMPERATURE * 0.652) - 20 */
++#define TEMP_SCALE_MILLIC 652
 +
 +static umode_t si3474_hwmon_is_visible(const void *drvdata,
 +				       enum hwmon_sensor_types type, u32 attr,
@@ -47,18 +31,19 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 +			     u32 attr, int channel, long *value)
 +{
 +	struct si3474_priv *priv = dev_get_drvdata(dev);
-+	int ret;
++	s32 ret;
 +
 +	ret = i2c_smbus_read_byte_data(priv->client[0], TEMPERATURE_REG);
 +	if (ret < 0)
 +		return ret;
 +
-+	*value = (((s8)ret * TEMP_SCALE_MILLIC)) - 20000;
++	*value = ret * TEMP_SCALE_MILLIC - 20000;
 +	return 0;
-+};
++}
 +
 +static const struct hwmon_channel_info *const si3474_hwmon_info[] = {
-+	HWMON_CHANNEL_INFO(temp, HWMON_T_INPUT), NULL
++	HWMON_CHANNEL_INFO(temp, HWMON_T_INPUT),
++	NULL
 +};
 +
 +static const struct hwmon_ops si3474_hwmon_ops = {
@@ -71,60 +56,26 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 +	.info = si3474_hwmon_info,
 +};
 +
-+int si3474_hwmon_probe(struct device *dev, struct si3474_priv *priv)
++static int si3474_hwmon_probe(struct device *dev, struct si3474_priv *priv)
 +{
 +	struct device *hwmon_dev;
 +
-+	hwmon_dev = devm_hwmon_device_register_with_info(
-+		dev, "si3474", priv, &si3474_hwmon_chip_info, NULL);
-+
++	hwmon_dev = devm_hwmon_device_register_with_info(dev, "si3474", priv,
++							 &si3474_hwmon_chip_info,
++							 NULL);
 +	return PTR_ERR_OR_ZERO(hwmon_dev);
 +}
-+
-+MODULE_AUTHOR("Piotr Kubik <piotr.kubik@adtran.com>");
-+MODULE_DESCRIPTION("Skyworks Si3474 PoE PSE Controller hwmon driver");
-+MODULE_LICENSE("GPL");
-+
++#else
++static int si3474_hwmon_probe(struct device *dev, struct si3474_priv *priv)
++{
++	return 0;
++}
 +#endif
---- a/drivers/net/pse-pd/si3474.c
-+++ b/drivers/net/pse-pd/si3474.c
-@@ -94,7 +94,7 @@
- #include <linux/platform_device.h>
- #include <linux/pse-pd/pse.h>
- 
--#define SI3474_MAX_CHANS 8
-+#include "si3474.h"
- 
- #define MANUFACTURER_ID 0x08
- #define IC_ID 0x05
-@@ -159,11 +159,6 @@
- /* PORT12 / PORT34 PCUT_FAULT_4P bits of SUPPLY_EVENT */
- #define CHAN_PCUT_FAULT_4P_BIT(chan) BIT(2 + CHAN_IDX(chan) / 2)
- 
--struct si3474_pi_desc {
--	u8 chan[2];
--	bool is_4p;
--};
--
- /* Per-quad snapshot of the event registers, read clear-on-read */
- struct si3474_events {
- 	u8 power;
-@@ -172,14 +167,6 @@ struct si3474_events {
- 	u8 supply;
- };
- 
--struct si3474_priv {
--	struct i2c_client *client[2];
--	struct pse_controller_dev pcdev;
--	struct device_node *np;
--	struct si3474_pi_desc pi[SI3474_MAX_CHANS];
--	unsigned long fault_pis;
--};
--
- static struct si3474_priv *to_si3474_priv(struct pse_controller_dev *pcdev)
++
+ static void si3474_ancillary_i2c_remove(void *data)
  {
- 	return container_of(pcdev, struct si3474_priv, pcdev);
-@@ -714,6 +701,10 @@ static int si3474_i2c_probe(struct i2c_c
+ 	struct i2c_client *client = data;
+@@ -714,6 +772,10 @@ static int si3474_i2c_probe(struct i2c_c
  		return ret;
  	}
  
@@ -135,44 +86,3 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  	if (client->irq <= 0)
  		return 0;
  
---- /dev/null
-+++ b/drivers/net/pse-pd/si3474.h
-@@ -0,0 +1,38 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * Driver for the Skyworks Si3474 PoE PSE Controller
-+ */
-+
-+#ifndef SI3474_H
-+#define SI3474_H
-+
-+#include <linux/device.h>
-+#include <linux/of.h>
-+#include <linux/pse-pd/pse.h>
-+
-+#define SI3474_MAX_CHANS 8
-+
-+struct si3474_pi_desc {
-+	u8 chan[2];
-+	bool is_4p;
-+};
-+
-+struct si3474_priv {
-+	struct i2c_client *client[2];
-+	struct pse_controller_dev pcdev;
-+	struct device_node *np;
-+	struct si3474_pi_desc pi[SI3474_MAX_CHANS];
-+	unsigned long fault_pis;
-+};
-+
-+#if IS_REACHABLE(CONFIG_HWMON)
-+int si3474_hwmon_probe(struct device *dev, struct si3474_priv *priv);
-+#else
-+static inline int si3474_hwmon_probe(struct device *dev,
-+				     struct si3474_priv *priv)
-+{
-+	return 0;
-+};
-+#endif
-+
-+#endif /* SI3474_H */
