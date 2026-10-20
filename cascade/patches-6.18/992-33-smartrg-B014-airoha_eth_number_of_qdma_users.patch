@@ -1,12 +1,30 @@
 Subject: [PATCH] airoha: add HW GRO support
 
-HW_LRO is changed to HW_GRO, and the qdma users is limit is removed and lro rings changed to 12-15
+The LRO engine of a QDMA serves every net_device of that QDMA. The
+driver offers it as HW GRO instead of LRO. The kernel turns LRO off
+on a device when IP forwarding is on or the device joins a bridge. A
+second net_device can open a QDMA with HW GRO on, because the LAN
+net_devices share QDMA0. The LRO rings are 12 to 19 by default.
+
+The driver does not mark an aggregate as a GSO packet from an
+untrusted source, because GRO does not merge such a packet. GRO then
+merges the aggregates of a flow before TCP receives them. The
+hardware gives the segment count, so the stack does not need to
+compute it again.
 
 Signed-off-by: Madhur <madhur.agrawal@airoha.com>
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -2209,19 +2209,13 @@ static int airoha_dev_open(struct net_de
+@@ -874,7 +874,6 @@ static int airoha_qdma_lro_rx_skb(struct
+ 
+ 	shinfo = skb_shinfo(skb);
+ 	shinfo->gso_type = ipv4 ? SKB_GSO_TCPV4 : SKB_GSO_TCPV6;
+-	shinfo->gso_type |= SKB_GSO_DODGY;
+ 	shinfo->gso_size = DIV_ROUND_UP(len - data_off, agg_count);
+ 	shinfo->gso_segs = agg_count;
+ 
+@@ -2209,19 +2208,13 @@ static int airoha_dev_open(struct net_de
  	struct airoha_qdma *qdma;
  	int qdma_id, err;
  
@@ -28,7 +46,7 @@ Signed-off-by: Madhur <madhur.agrawal@airoha.com>
  	}
  
  	err = phylink_of_phy_connect(dev->phylink, netdev->dev.of_node, 0);
-@@ -2254,7 +2248,7 @@ static int airoha_dev_open(struct net_de
+@@ -2254,7 +2247,7 @@ static int airoha_dev_open(struct net_de
  	airoha_set_gdm_port_fwd_cfg(qdma->eth, REG_GDM_FWD_CFG(port->id),
  				    pse_port);
  
@@ -37,7 +55,7 @@ Signed-off-by: Madhur <madhur.agrawal@airoha.com>
  		airoha_dev_lro_enable(dev);
  
  	return 0;
-@@ -2275,7 +2269,7 @@ static int airoha_dev_stop(struct net_de
+@@ -2275,7 +2268,7 @@ static int airoha_dev_stop(struct net_de
  					    REG_GDM_FWD_CFG(port->id),
  					    FE_PSE_PORT_DROP);
  
@@ -46,7 +64,7 @@ Signed-off-by: Madhur <madhur.agrawal@airoha.com>
  		airoha_dev_lro_disable(dev);
  
  	phylink_stop(dev->phylink);
-@@ -2472,7 +2466,7 @@ static void airoha_dev_set_qdma(struct a
+@@ -2472,7 +2465,7 @@ static void airoha_dev_set_qdma(struct a
  	}
  
  	airoha_update_netdev_features(dev);
@@ -55,7 +73,7 @@ Signed-off-by: Madhur <madhur.agrawal@airoha.com>
  		airoha_dev_lro_enable(dev);
  }
  
-@@ -2623,8 +2617,6 @@ static netdev_features_t airoha_dev_fix_
+@@ -2623,8 +2616,6 @@ static netdev_features_t airoha_dev_fix_
  	struct airoha_qdma *qdma;
  
  	qdma = airoha_qdma_deref(dev);
@@ -64,7 +82,7 @@ Signed-off-by: Madhur <madhur.agrawal@airoha.com>
  
  	return features;
  }
-@@ -2634,7 +2626,7 @@ static int airoha_dev_set_features(struc
+@@ -2634,7 +2625,7 @@ static int airoha_dev_set_features(struc
  {
  	struct airoha_gdm_dev *dev = netdev_priv(netdev);
  
@@ -73,7 +91,7 @@ Signed-off-by: Madhur <madhur.agrawal@airoha.com>
  		airoha_dev_lro_enable(dev);
  	else
  		airoha_dev_lro_disable(dev);
-@@ -4085,7 +4077,7 @@ static int airoha_alloc_gdm_device(struc
+@@ -4085,7 +4076,7 @@ static int airoha_alloc_gdm_device(struc
  	netdev->ethtool_ops = &airoha_ethtool_ops;
  	netdev->max_mtu = AIROHA_MAX_MTU;
  	netdev->watchdog_timeo = 5 * HZ;
