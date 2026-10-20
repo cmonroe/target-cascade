@@ -15,8 +15,9 @@ start on CPU0. RPS cannot spread that load on the PON path: the skb
 reaches the single-queue pon net_device with the ring number as its
 RX queue, so get_rps_cpu() does not steer it. Ring 12 stays on bank
 0, rings 13, 14 and 15 move to banks 1, 2 and 3, and bank n of each
-QDMA gets CPU n as its default affinity. User space can still change
-the affinity.
+QDMA gets CPU n as its default affinity. Rings 16 to 19 can also be
+LRO rings and had no bank, so they join banks 0 to 3 in the same
+order. User space can still change the affinity.
 
 Bank 1 also serves rings 21 to 31, and banks 2 and 3 also serve
 rings 5 and 6, so that work moves to CPUs 1 to 3 as well. Bank 0
@@ -36,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -1769,6 +1769,7 @@ static int airoha_qdma_init_irq_banks(st
+@@ -1768,6 +1768,7 @@ static int airoha_qdma_init_irq_banks(st
  		struct airoha_irq_bank *irq_bank = &qdma->irq_banks[i];
  		int err, irq_index = 4 * id + i;
  		const char *name;
@@ -44,7 +45,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		spin_lock_init(&irq_bank->irq_lock);
  		irq_bank->qdma = qdma;
-@@ -1787,6 +1788,15 @@ static int airoha_qdma_init_irq_banks(st
+@@ -1786,6 +1787,15 @@ static int airoha_qdma_init_irq_banks(st
  				       irq_bank);
  		if (err)
  			return err;
@@ -60,7 +61,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	return 0;
-@@ -4403,8 +4413,6 @@ static int airoha_probe(struct platform_
+@@ -4402,8 +4412,6 @@ static int airoha_probe(struct platform_
  	if (!eth->napi_dev)
  		return -ENOMEM;
  
@@ -79,10 +80,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -#define RX_IRQ1_BANK_PIN_MASK			0xffe00000
 -#define RX_IRQ2_BANK_PIN_MASK			0x20
 -#define RX_IRQ3_BANK_PIN_MASK			0x40
-+#define RX_IRQ0_BANK_PIN_MASK			0x1b9fU
-+#define RX_IRQ1_BANK_PIN_MASK			0xffe02000U
-+#define RX_IRQ2_BANK_PIN_MASK			0x4020U
-+#define RX_IRQ3_BANK_PIN_MASK			0x8040U
++#define RX_IRQ0_BANK_PIN_MASK			0x11b9fU
++#define RX_IRQ1_BANK_PIN_MASK			0xffe22000U
++#define RX_IRQ2_BANK_PIN_MASK			0x44020U
++#define RX_IRQ3_BANK_PIN_MASK			0x88040U
  #define RX_IRQ_BANK_PIN_MASK(_n)		\
  	(((_n) == 3) ? RX_IRQ3_BANK_PIN_MASK :	\
  	 ((_n) == 2) ? RX_IRQ2_BANK_PIN_MASK :	\
