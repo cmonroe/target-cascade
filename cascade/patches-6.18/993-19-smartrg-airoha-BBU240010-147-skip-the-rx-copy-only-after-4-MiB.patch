@@ -34,7 +34,7 @@ Signed-off-by: Hoang Pham <hoang.pham@adtran.com>
  
  /************************************************************************************************
  *				   E X T E R N A L     D A T A	 D E C L A R A T I O N S
-@@ -176,6 +181,9 @@
+@@ -176,6 +181,9 @@ static int kp_tcp_recvmsg_pre(struct kpr
  	}
  
  	tp = tcp_sk(sk);

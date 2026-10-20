@@ -6,36 +6,74 @@ Signed-off-by: Madhur <madhur.agrawal@airoha.com>
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -2153,17 +2153,13 @@ static int airoha_dev_open(struct net_de
- 	u32 pse_port = FE_PSE_PORT_PPE1;
- 	int err, qdma_id;
+@@ -2209,19 +2209,13 @@ static int airoha_dev_open(struct net_de
+ 	struct airoha_qdma *qdma;
+ 	int qdma_id, err;
  
--	/* HW LRO is configured on the QDMA and it is shared between
--	 * all the devices using it. Refuse to open a second device on
--	 * the same QDMA if LRO is enabled on any device sharing it.
+-	/* LRO is configured on the QDMA and it is shared between all
+-	 * the devices using it. Refuse to open a second device on the
+-	 * same QDMA if LRO is enabled on any device sharing it or if
+-	 * this device has LRO enabled in its feature set.
 -	 */
-+
  	qdma = airoha_qdma_deref(dev);
- 	qdma_id = qdma - &eth->qdma[0];
+ 	qdma_id = qdma - &qdma->eth->qdma[0];
  
- 	if (qdma->users && airoha_fe_lro_is_enabled(eth, qdma_id)) {
--		netdev_warn(netdev, "required to disable HW GRO on QDMA%d\n",
+ 	if (qdma->users > 1 && (airoha_fe_lro_is_enabled(qdma->eth, qdma_id) ||
+-				(netdev->features & NETIF_F_LRO))) {
+-		netdev_warn(netdev, "required to disable LRO on QDMA%d\n",
++				(netdev->features & NETIF_F_GRO_HW))) {
 +		netdev_warn(netdev, "opening HW GRO on QDMA%d\n",
  			    qdma_id);
 -		return -EBUSY;
  	}
  
  	err = phylink_of_phy_connect(dev->phylink, netdev->dev.of_node, 0);
-@@ -2557,8 +2553,6 @@ static netdev_features_t airoha_dev_fix_
+@@ -2254,7 +2248,7 @@ static int airoha_dev_open(struct net_de
+ 	airoha_set_gdm_port_fwd_cfg(qdma->eth, REG_GDM_FWD_CFG(port->id),
+ 				    pse_port);
+ 
+-	if (netdev->features & NETIF_F_LRO)
++	if (netdev->features & NETIF_F_GRO_HW)
+ 		airoha_dev_lro_enable(dev);
+ 
+ 	return 0;
+@@ -2275,7 +2269,7 @@ static int airoha_dev_stop(struct net_de
+ 					    REG_GDM_FWD_CFG(port->id),
+ 					    FE_PSE_PORT_DROP);
+ 
+-	if (netdev->features & NETIF_F_LRO)
++	if (netdev->features & NETIF_F_GRO_HW)
+ 		airoha_dev_lro_disable(dev);
+ 
+ 	phylink_stop(dev->phylink);
+@@ -2472,7 +2466,7 @@ static void airoha_dev_set_qdma(struct a
+ 	}
+ 
+ 	airoha_update_netdev_features(dev);
+-	if (netdev->features & NETIF_F_LRO)
++	if (netdev->features & NETIF_F_GRO_HW)
+ 		airoha_dev_lro_enable(dev);
+ }
+ 
+@@ -2623,8 +2617,6 @@ static netdev_features_t airoha_dev_fix_
  	struct airoha_qdma *qdma;
  
  	qdma = airoha_qdma_deref(dev);
 -	if (qdma->users > 1)
--		features &= ~NETIF_F_GRO_HW;
+-		features &= ~NETIF_F_LRO;
  
  	return features;
  }
-@@ -4006,7 +4000,7 @@ static int airoha_alloc_gdm_device(struc
+@@ -2634,7 +2626,7 @@ static int airoha_dev_set_features(struc
+ {
+ 	struct airoha_gdm_dev *dev = netdev_priv(netdev);
+ 
+-	if (features & NETIF_F_LRO)
++	if (features & NETIF_F_GRO_HW)
+ 		airoha_dev_lro_enable(dev);
+ 	else
+ 		airoha_dev_lro_disable(dev);
+@@ -4085,7 +4077,7 @@ static int airoha_alloc_gdm_device(struc
  	netdev->ethtool_ops = &airoha_ethtool_ops;
  	netdev->max_mtu = AIROHA_MAX_MTU;
  	netdev->watchdog_timeo = 5 * HZ;
@@ -48,9 +86,9 @@ Signed-off-by: Madhur <madhur.agrawal@airoha.com>
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
 @@ -49,7 +49,7 @@
  
- #define AIROHA_LRO_PAGE_ORDER		order_base_2(SZ_16K / PAGE_SIZE)
+ #define AIROHA_LRO_PAGE_ORDER		get_order(SZ_16K)
  #define AIROHA_MAX_NUM_LRO_QUEUES	8
--#define AIROHA_RXQ_LRO_EN_MASK		GENMASK(7, 0)
+-#define AIROHA_RXQ_LRO_EN_MASK		GENMASK(31, 24)
 +#define AIROHA_RXQ_LRO_EN_MASK		0xff000
  #define AIROHA_RXQ_LRO_MAX_AGG_COUNT	64
  #define AIROHA_RXQ_LRO_MAX_AGG_TIME	100

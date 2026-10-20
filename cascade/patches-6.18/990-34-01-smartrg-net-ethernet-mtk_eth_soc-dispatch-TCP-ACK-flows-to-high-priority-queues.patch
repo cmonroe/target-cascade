@@ -246,7 +246,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/include/net/flow_offload.h
 +++ b/include/net/flow_offload.h
-@@ -694,6 +694,7 @@ struct flow_cls_offload {
+@@ -696,6 +696,7 @@ struct flow_cls_offload {
  	enum flow_cls_command command;
  	bool use_act_stats;
  	unsigned long cookie;

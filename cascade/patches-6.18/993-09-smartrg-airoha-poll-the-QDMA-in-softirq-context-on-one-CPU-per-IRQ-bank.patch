@@ -36,7 +36,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -1717,6 +1717,7 @@ static int airoha_qdma_init_irq_banks(st
+@@ -1769,6 +1769,7 @@ static int airoha_qdma_init_irq_banks(st
  		struct airoha_irq_bank *irq_bank = &qdma->irq_banks[i];
  		int err, irq_index = 4 * id + i;
  		const char *name;
@@ -44,7 +44,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		spin_lock_init(&irq_bank->irq_lock);
  		irq_bank->qdma = qdma;
-@@ -1735,6 +1736,15 @@ static int airoha_qdma_init_irq_banks(st
+@@ -1787,6 +1788,15 @@ static int airoha_qdma_init_irq_banks(st
  				       irq_bank);
  		if (err)
  			return err;
@@ -60,7 +60,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	return 0;
-@@ -4314,8 +4324,6 @@ static int airoha_probe(struct platform_
+@@ -4403,8 +4413,6 @@ static int airoha_probe(struct platform_
  	if (!eth->napi_dev)
  		return -ENOMEM;
  
@@ -71,7 +71,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/drivers/net/ethernet/airoha/airoha_eth.h
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
-@@ -602,10 +602,10 @@ struct airoha_flow_table_entry {
+@@ -639,10 +639,10 @@ struct airoha_flow_table_entry {
  };
  
  /* RX queue to IRQ mapping: BIT(q) in IRQ(n) */

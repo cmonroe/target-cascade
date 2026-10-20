@@ -1,6 +1,6 @@
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -2737,6 +2737,23 @@ error:
+@@ -2800,6 +2800,23 @@ error:
  	return NETDEV_TX_OK;
  }
  
@@ -24,7 +24,7 @@
  static void airoha_ethtool_get_drvinfo(struct net_device *netdev,
  				       struct ethtool_drvinfo *info)
  {
-@@ -2825,6 +2842,59 @@ airoha_ethtool_set_link_ksettings(struct
+@@ -2888,6 +2905,59 @@ airoha_ethtool_set_link_ksettings(struct
  	return phylink_ethtool_ksettings_set(dev->phylink, cmd);
  }
  
@@ -84,7 +84,7 @@
  static int airoha_qdma_set_chan_tx_sched(struct net_device *netdev,
  					 int channel, enum tx_sched_mode mode,
  					 const u16 *weights, u8 n_weights)
-@@ -3682,6 +3752,9 @@ static const struct ethtool_ops airoha_e
+@@ -3761,6 +3831,9 @@ static const struct ethtool_ops airoha_e
  	.get_link_ksettings	= airoha_ethtool_get_link_ksettings,
  	.set_link_ksettings	= airoha_ethtool_set_link_ksettings,
  	.get_link		= ethtool_op_get_link,

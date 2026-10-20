@@ -2,41 +2,29 @@ From: Chad Monroe <chad@monroe.io>
 Date: Sun, 27 Sep 2026 11:06:29 -0700
 Subject: [PATCH] net: airoha: share the HW GRO state of a QDMA and enable HW GRO
 
-All LAN net_devices share one QDMA and its LRO engine, but the
-vendor HW GRO patch left each net_device in control of the engine.
-A change on one net_device changed the hardware for all, and the
-others reported the old state. HW GRO was also off after boot, and
-no SmartOS component sets it.
+All LAN net_devices share one QDMA and its LRO engine, but each
+net_device controls the engine. A feature change, a stop or a QDMA
+move of one net_device changes the hardware for all, and the others
+report the old state. HW GRO is also off after boot, and no SmartOS
+component sets it.
 
-A flag per QDMA now holds the wanted state, and every net_device of
-the QDMA reports it. An open programs the engine from the flag. HW
-GRO is on from the registration of each net_device, because a flow
-on an LRO ring gets no aggregation without it. ethtool can still
-turn it off. The driver does not follow a net_device that moves to
-the other QDMA while it is up.
+A flag per QDMA holds the wanted state, and every net_device of the
+QDMA reports it. An open and a move to the other QDMA program the
+engine from the flag of the QDMA. A stop, and a move away from a
+QDMA, leave the engine of that QDMA as it is, because other
+net_devices can still use it. HW GRO is on from the registration of
+each net_device, because a flow on an LRO ring gets no aggregation
+without it. ethtool can still turn it off.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/airoha/airoha_eth.c |   92 ++++++++++++++-------
+ drivers/net/ethernet/airoha/airoha_eth.c |  111 ++++++++++++++++++++++---------
  drivers/net/ethernet/airoha/airoha_eth.h |    1 
- 2 files changed, 64 insertions(+), 29 deletions(-)
+ 2 files changed, 80 insertions(+), 32 deletions(-)
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -536,12 +536,6 @@ static void airoha_fe_lro_disable(struct
- 		airoha_fe_clear(eth, REG_CDM_LRO_RXQ(id, i), LRO_RXQ_MASK(i));
- }
- 
--static bool airoha_fe_lro_is_enabled(struct airoha_eth *eth, int qdma_id)
--{
--	return airoha_fe_get(eth, REG_CDM_LRO_EN(qdma_id + 1),
--			     LRO_RXQ_EN_MASK);
--}
--
- static void airoha_dev_lro_enable(struct airoha_gdm_dev *dev)
- {
- 	struct airoha_qdma *qdma = airoha_qdma_deref(dev);
-@@ -1752,6 +1746,7 @@ static int airoha_qdma_init(struct platf
+@@ -1801,6 +1801,7 @@ static int airoha_qdma_init(struct platf
  	const char *res;
  
  	qdma->eth = eth;
@@ -44,8 +32,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	res = devm_kasprintf(eth->dev, GFP_KERNEL, "qdma%d", id);
  	if (!res)
  		return -ENOMEM;
-@@ -2144,6 +2139,49 @@ static void airoha_dev_set_mtu(struct ne
- 			      FIELD_PREP(WAN_MTU0_MASK, netdev->mtu + VLAN_ETH_HLEN));
+@@ -2201,22 +2202,72 @@ static void airoha_dev_set_xmit_frame_si
+ 					 VLAN_ETH_HLEN + netdev->mtu));
  }
  
 +static void airoha_dev_gro_hw_set(struct airoha_gdm_dev *dev,
@@ -91,43 +79,83 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	}
 +}
 +
++/* The QDMA holds the wanted state. A GDM3 or GDM4 net_device can move
++ * to the other QDMA, so its feature bit can differ from it.
++ */
++static void airoha_dev_gro_hw_apply(struct airoha_gdm_dev *dev,
++				    struct airoha_qdma *qdma)
++{
++	struct net_device *netdev = netdev_from_priv(dev);
++
++	if (qdma->hw_gro)
++		airoha_dev_lro_enable(dev);
++	if (!!(netdev->features & NETIF_F_GRO_HW) != qdma->hw_gro)
++		airoha_dev_gro_hw_set(dev, qdma, qdma->hw_gro);
++}
++
  static int airoha_dev_open(struct net_device *netdev)
  {
  	struct airoha_gdm_dev *dev = netdev_priv(netdev);
-@@ -2151,16 +2189,9 @@ static int airoha_dev_open(struct net_de
- 	struct airoha_eth *eth = dev->eth;
- 	struct airoha_qdma *qdma;
+ 	struct airoha_gdm_port *port = dev->port;
  	u32 pse_port = FE_PSE_PORT_PPE1;
--	int err, qdma_id;
--
+ 	struct airoha_qdma *qdma;
+-	int qdma_id, err;
 +	int err;
  
  	qdma = airoha_qdma_deref(dev);
--	qdma_id = qdma - &eth->qdma[0];
+-	qdma_id = qdma - &qdma->eth->qdma[0];
 -
--	if (qdma->users && airoha_fe_lro_is_enabled(eth, qdma_id)) {
+-	if (qdma->users > 1 && (airoha_fe_lro_is_enabled(qdma->eth, qdma_id) ||
+-				(netdev->features & NETIF_F_GRO_HW))) {
 -		netdev_warn(netdev, "opening HW GRO on QDMA%d\n",
 -			    qdma_id);
 -	}
  
  	err = phylink_of_phy_connect(dev->phylink, netdev->dev.of_node, 0);
  	if (err) {
-@@ -2194,8 +2225,13 @@ static int airoha_dev_open(struct net_de
- 	airoha_set_gdm_port_fwd_cfg(eth, REG_GDM_FWD_CFG(port->id),
+@@ -2248,8 +2299,7 @@ static int airoha_dev_open(struct net_de
+ 	airoha_set_gdm_port_fwd_cfg(qdma->eth, REG_GDM_FWD_CFG(port->id),
  				    pse_port);
  
 -	if (netdev->features & NETIF_F_GRO_HW)
-+	/* The QDMA holds the wanted state. A GDM3 or GDM4 net_device can
-+	 * move to the other QDMA, so its feature bit can differ from it.
-+	 */
-+	if (qdma->hw_gro)
- 		airoha_dev_lro_enable(dev);
-+	if (!!(netdev->features & NETIF_F_GRO_HW) != qdma->hw_gro)
-+		airoha_dev_gro_hw_set(dev, qdma, qdma->hw_gro);
+-		airoha_dev_lro_enable(dev);
++	airoha_dev_gro_hw_apply(dev, qdma);
+ 
+ 	return 0;
+ }
+@@ -2269,9 +2319,6 @@ static int airoha_dev_stop(struct net_de
+ 					    REG_GDM_FWD_CFG(port->id),
+ 					    FE_PSE_PORT_DROP);
+ 
+-	if (netdev->features & NETIF_F_GRO_HW)
+-		airoha_dev_lro_disable(dev);
+-
+ 	phylink_stop(dev->phylink);
+ 	phylink_disconnect_phy(dev->phylink);
+ 
+@@ -2436,10 +2483,8 @@ static void airoha_dev_set_qdma(struct a
+ 	qdma = &eth->qdma[!airoha_is_lan_gdm_dev(dev)];
+ 	cur_qdma = airoha_qdma_deref(dev);
+ 
+-	if (cur_qdma) {
++	if (cur_qdma)
+ 		netif_tx_stop_all_queues(netdev);
+-		airoha_dev_lro_disable(dev);
+-	}
+ 
+ 	rcu_assign_pointer(dev->qdma, qdma);
+ 	netdev->irq = qdma->irq_banks[0].irq;
+@@ -2466,8 +2511,7 @@ static void airoha_dev_set_qdma(struct a
+ 	}
  
  	airoha_update_netdev_features(dev);
+-	if (netdev->features & NETIF_F_GRO_HW)
+-		airoha_dev_lro_enable(dev);
++	airoha_dev_gro_hw_apply(dev, qdma);
+ }
  
-@@ -2546,17 +2582,6 @@ int airoha_get_fe_port(struct airoha_gdm
+ static int airoha_dev_init(struct net_device *netdev)
+@@ -2610,27 +2654,31 @@ int airoha_get_fe_port(struct airoha_gdm
  					   : port->id;
  }
  
@@ -145,14 +173,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int airoha_dev_set_features(struct net_device *netdev,
  				   netdev_features_t features)
  {
-@@ -2564,15 +2589,25 @@ static int airoha_dev_set_features(struc
++	netdev_features_t diff = netdev->features ^ features;
  	struct airoha_gdm_dev *dev = netdev_priv(netdev);
- 	struct airoha_qdma *qdma = airoha_qdma_deref(dev);
- 	int qdma_id = qdma - &dev->eth->qdma[0];
++	struct airoha_qdma *qdma = airoha_qdma_deref(dev);
 +	bool enable = features & NETIF_F_GRO_HW;
- 
- 	if (!(diff & NETIF_F_GRO_HW))
- 		return 0;
++
++	if (!(diff & NETIF_F_GRO_HW))
++		return 0;
  
 -	if (features & NETIF_F_GRO_HW)
 +	/* The QDMA is in the wanted state: a sibling programmed the hardware
@@ -165,14 +192,14 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	if (enable)
  		airoha_dev_lro_enable(dev);
  	else
- 		airoha_fe_lro_disable(dev->eth, qdma_id);
+ 		airoha_dev_lro_disable(dev);
  
 +	airoha_qdma_gro_hw_sync(dev, qdma, enable);
 +
  	return 0;
  }
  
-@@ -3731,7 +3766,6 @@ static const struct net_device_ops airoh
+@@ -3808,7 +3856,6 @@ static const struct net_device_ops airoh
  	.ndo_stop		= airoha_dev_stop,
  	.ndo_change_mtu		= airoha_dev_change_mtu,
  	.ndo_select_queue	= airoha_dev_select_queue,
@@ -180,7 +207,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	.ndo_set_features	= airoha_dev_set_features,
  	.ndo_start_xmit		= airoha_dev_xmit,
  	.ndo_get_stats64        = airoha_dev_get_stats64,
-@@ -4001,7 +4035,7 @@ static int airoha_alloc_gdm_device(struc
+@@ -4078,7 +4125,7 @@ static int airoha_alloc_gdm_device(struc
  	netdev->max_mtu = AIROHA_MAX_MTU;
  	netdev->watchdog_timeo = 5 * HZ;
  	netdev->hw_features = AIROHA_HW_FEATURES | NETIF_F_GRO_HW;
@@ -191,7 +218,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/drivers/net/ethernet/airoha/airoha_eth.h
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
-@@ -651,6 +651,7 @@ struct airoha_qdma {
+@@ -688,6 +688,7 @@ struct airoha_qdma {
  	void __iomem *regs;
  
  	int users;

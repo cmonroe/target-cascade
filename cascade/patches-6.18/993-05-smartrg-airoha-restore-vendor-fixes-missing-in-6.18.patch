@@ -20,9 +20,9 @@ without loose TCP pickup, a deleted conntrack kills that connection.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/airoha/arht_dp_api.c |   47 +++++++---
- drivers/net/ethernet/airoha/arht_ppe.c    |   87 ++++++++++----------
- 2 files changed, 79 insertions(+), 55 deletions(-)
+ drivers/net/ethernet/airoha/arht_dp_api.c |   47 ++++--
+ drivers/net/ethernet/airoha/arht_ppe.c    |  217 ++++++------------------------
+ 2 files changed, 79 insertions(+), 185 deletions(-)
 
 --- a/drivers/net/ethernet/airoha/arht_dp_api.c
 +++ b/drivers/net/ethernet/airoha/arht_dp_api.c
@@ -42,7 +42,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		return 0;
 +
 +	/* Only LAN-side devices carry a LAN ID */
-+	if (gdm_dev->flags & AIROHA_PRIV_F_WAN)
++	if (!airoha_is_lan_gdm_dev(gdm_dev))
  		return 0;
 -	
 -	if((dev->name[0] == 'l') && (dev->name[1] == 'a') && (dev->name[2] == 'n'))

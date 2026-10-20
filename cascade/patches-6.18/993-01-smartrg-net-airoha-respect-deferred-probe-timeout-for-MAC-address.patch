@@ -15,7 +15,7 @@ Signed-off-by: Scott Iveland <scott.iveland@adtran.com>
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -4075,9 +4075,14 @@ static int airoha_alloc_gdm_device(struc
+@@ -4162,9 +4162,14 @@ static int airoha_alloc_gdm_device(struc
  		return err;
  
  	err = of_get_ethdev_address(np, netdev);

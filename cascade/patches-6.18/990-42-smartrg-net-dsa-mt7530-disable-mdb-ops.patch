@@ -9,7 +9,7 @@ Subject: [PATCH] OWRT-7979 commented out _mdb_ add and del functions
 
 --- a/drivers/net/dsa/mt7530.c
 +++ b/drivers/net/dsa/mt7530.c
-@@ -1831,6 +1831,7 @@ err:
+@@ -1876,6 +1876,7 @@ err:
  	return 0;
  }
  
@@ -17,15 +17,15 @@ Subject: [PATCH] OWRT-7979 commented out _mdb_ add and del functions
  static int
  mt7530_port_mdb_add(struct dsa_switch *ds, int port,
  		    const struct switchdev_obj_port_mdb *mdb,
-@@ -1885,6 +1886,7 @@ mt7530_port_mdb_del(struct dsa_switch *d
+@@ -1930,6 +1931,7 @@ mt7530_port_mdb_del(struct dsa_switch *d
  
  	return ret;
  }
 +#endif
  
  static int
- mt7530_vlan_cmd(struct mt7530_priv *priv, enum mt7530_vlan_cmd cmd, u16 vid)
-@@ -3492,8 +3494,8 @@ const struct dsa_switch_ops mt7530_switc
+ mt7530_port_vlan_filtering(struct dsa_switch *ds, int port, bool vlan_filtering,
+@@ -3523,8 +3525,8 @@ const struct dsa_switch_ops mt7530_switc
  	.port_fdb_add		= mt7530_port_fdb_add,
  	.port_fdb_del		= mt7530_port_fdb_del,
  	.port_fdb_dump		= mt7530_port_fdb_dump,

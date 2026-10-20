@@ -47,7 +47,7 @@
  	/* Restore LED polarity state after reset */
  	for_each_set_bit(led_idx, &priv->leds_active_low, AQR_MAX_LEDS) {
  		ret = aqr_phy_led_active_low_set(phydev, led_idx, true);
-@@ -1382,10 +1408,10 @@ static struct phy_driver aqr_driver[] =
+@@ -1451,10 +1477,10 @@ static struct phy_driver aqr_driver[] =
  	.get_stats	= aqr107_get_stats,
  	.get_features   = aqr111_get_features,
  	.link_change_notify = aqr107_link_change_notify,

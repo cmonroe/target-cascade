@@ -20,21 +20,21 @@ configures. Two things break that from happening on cold boot:
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/airoha/airoha_eth.c |   18 +++++++++++++++++-
- 1 file changed, 17 insertions(+), 1 deletion(-)
+ drivers/net/ethernet/airoha/airoha_eth.c |   29 ++++++++++++++++++++++++++++-
+ 1 file changed, 28 insertions(+), 1 deletion(-)
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -2220,7 +2220,7 @@ static int airoha_dev_open(struct net_de
- 	airoha_qdma_start(qdma);
+@@ -2294,7 +2294,7 @@ static int airoha_dev_open(struct net_de
+ 	port->users++;
  
  	if (!airoha_is_lan_gdm_dev(dev) &&
--	    airoha_ppe_is_enabled(eth, 1))
-+	    eth->soc->num_ppe >= 2)
+-	    airoha_ppe_is_enabled(qdma->eth, 1))
++	    qdma->eth->soc->num_ppe >= 2)
  		pse_port = FE_PSE_PORT_PPE2;
- 	airoha_set_gdm_port_fwd_cfg(eth, REG_GDM_FWD_CFG(port->id),
+ 	airoha_set_gdm_port_fwd_cfg(qdma->eth, REG_GDM_FWD_CFG(port->id),
  				    pse_port);
-@@ -4187,6 +4187,33 @@ static int airoha_register_gdm_devices(s
+@@ -4279,6 +4279,33 @@ static int airoha_register_gdm_devices(s
  
  	set_bit(DEV_STATE_REGISTERED, &eth->state);
  

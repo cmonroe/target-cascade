@@ -15,12 +15,12 @@ away.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- net/netfilter/nf_flow_table_offload.c |   63 +++++++++++++++---------
- 1 file changed, 40 insertions(+), 23 deletions(-)
+ net/netfilter/nf_flow_table_offload.c |   61 +++++++++++++++++++++-------------
+ 1 file changed, 39 insertions(+), 22 deletions(-)
 
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -1000,15 +1000,6 @@ out:
+@@ -1000,14 +1000,6 @@ out:
  	nf_flow_offload_destroy(flow_rule);
  }
  
@@ -30,13 +30,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -	flow_offload_tuple_del(offload, FLOW_OFFLOAD_DIR_ORIGINAL);
 -	if (test_bit(NF_FLOW_HW_BIDIRECTIONAL, &offload->flow->flags))
 -		flow_offload_tuple_del(offload, FLOW_OFFLOAD_DIR_REPLY);
--	set_bit(NF_FLOW_HW_DEAD, &offload->flow->flags);
 -}
 -
  static void flow_offload_tuple_stats(struct flow_offload_work *offload,
  				     enum flow_offload_tuple_dir dir,
  				     struct flow_stats *stats)
-@@ -1019,30 +1010,56 @@ static void flow_offload_tuple_stats(str
+@@ -1018,30 +1010,55 @@ static void flow_offload_tuple_stats(str
  			      &offload->flowtable->flow_block.cb_list);
  }
  
@@ -78,7 +77,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	flow_offload_tuple_del(offload, FLOW_OFFLOAD_DIR_ORIGINAL);
 +	if (test_bit(NF_FLOW_HW_BIDIRECTIONAL, &offload->flow->flags))
 +		flow_offload_tuple_del(offload, FLOW_OFFLOAD_DIR_REPLY);
-+	set_bit(NF_FLOW_HW_DEAD, &offload->flow->flags);
 +}
 +
 +static void flow_offload_work_stats(struct flow_offload_work *offload)

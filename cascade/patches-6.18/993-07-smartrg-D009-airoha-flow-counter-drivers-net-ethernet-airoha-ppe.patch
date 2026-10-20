@@ -1,6 +1,6 @@
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -157,6 +157,11 @@ static void airoha_ppe_hw_init(struct ai
+@@ -156,6 +156,11 @@ static void airoha_ppe_hw_init(struct ai
  		sram_ppe_num_data_entries -= sram_num_stats_entries;
  	sram_ppe_num_data_entries =
  		PPE_RAM_NUM_ENTRIES_SHIFT(sram_ppe_num_data_entries);
@@ -12,7 +12,7 @@
  
  	for (i = 0; i < eth->soc->num_ppe; i++) {
  		airoha_fe_wr(eth, REG_PPE_TB_BASE(i),
-@@ -661,9 +666,10 @@ static void airoha_ppe_foe_flow_stats_up
+@@ -660,9 +665,10 @@ static void airoha_ppe_foe_flow_stats_up
  					     u32 hash)
  {
  	int type = FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, hwe->ib1);
@@ -24,7 +24,7 @@
  
  	ppe_num_stats_entries = airoha_ppe_get_total_num_stats_entries(ppe);
  	if (ppe_num_stats_entries < 0)
-@@ -678,15 +684,15 @@ static void airoha_ppe_foe_flow_stats_up
+@@ -677,15 +683,15 @@ static void airoha_ppe_foe_flow_stats_up
  	if (type == PPE_PKT_TYPE_BRIDGE) {
  		data = &hwe->bridge.data;
  		ib2 = &hwe->bridge.ib2;
@@ -43,7 +43,7 @@
  	}
  
  	pse_port = FIELD_GET(AIROHA_FOE_IB2_PSE_PORT, *ib2);
-@@ -701,13 +707,13 @@ static void airoha_ppe_foe_flow_stats_up
+@@ -700,13 +706,13 @@ static void airoha_ppe_foe_flow_stats_up
  
  	val = *ib2 & (AIROHA_FOE_IB2_NBQ | AIROHA_FOE_IB2_PSE_PORT |
  		      AIROHA_FOE_IB2_PSE_QOS | AIROHA_FOE_IB2_FAST_PATH);

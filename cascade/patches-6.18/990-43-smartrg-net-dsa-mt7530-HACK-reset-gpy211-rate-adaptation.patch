@@ -13,15 +13,16 @@ rate adaptation bit once or in some very rare cases twice.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/dsa/mt7530.c |   92 +++++++++++++++++++++++++++++++++++++
- 1 file changed, 92 insertions(+)
+ drivers/net/dsa/mt7530.c |   87 +++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 87 insertions(+)
 
 --- a/drivers/net/dsa/mt7530.c
 +++ b/drivers/net/dsa/mt7530.c
-@@ -850,6 +850,92 @@ mt7530_get_ethtool_stats(struct dsa_swit
+@@ -990,6 +990,91 @@ static void mt7530_read_port_stats64(str
+ 	}
  }
  
- static void
++static void
 +mt7531_mxl_gpy_fixup(struct mt7530_priv *priv)
 +{
 +	int ret;
@@ -32,7 +33,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		dev_err(dev, "failed to read VSPEC1_SGMII_CTRL for port 5, cause: %d\n", ret);
 +		return;
 +	}
-+	
++
 +	dev_info(dev, "read port 5 VSPEC1_SGMII_CTRL=%04x\n", ret);
 +
 +	/**
@@ -59,7 +60,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	} else {
 +		dev_info(dev, "read port 5 VSPEC1_SGMII_CTRL=%04x\n", ret);
 +	}
-+	
++
 +	ret &= ~(1 << 5);
 +
 +	dev_info(dev, "writing port 5 VSPEC1_SGMII_CTRL=%04x\n", ret);
@@ -75,13 +76,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	struct device *dev = priv->dev;
 +	static int do_gpy_check = 0;
 +	static int dts_check_done = 0;
-+	static int gpy_check_count = 10;
++	static unsigned long next_check;
 +
-+	if (gpy_check_count++ <= 10) {
++	/* A stats read can refresh the stats every 100 ms, so pace by time. */
++	if (time_before(jiffies, next_check))
 +		return;
-+	} else {
-+		gpy_check_count = 0;
-+	}
++	next_check = jiffies + 10 * HZ;
 +
 +	if (!dts_check_done) {
 +		if (of_property_read_bool(dsa_to_port(priv->ds, 5)->dn, "smartrg,fixed-phy-upgrade-hack")) {
@@ -107,17 +107,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	}
 +}
 +
-+static void
- mt7530_mib_fetch_port_stat(struct mt7530_priv *priv, int port,
- 			 struct rtnl_link_stats64 *storage)
+ static void mt7530_stats_refresh(struct mt7530_priv *priv)
  {
-@@ -872,6 +958,9 @@ mt7530_mib_fetch_port_stat(struct mt7530
+ 	struct rtnl_link_stats64 stats = {};
+@@ -1000,6 +1085,8 @@ static void mt7530_stats_refresh(struct
+ 		port = dp->index;
  
- 		mib->stats(storage, val);
- 	}
-+
-+	if ((port == 5) && priv->p5_sgmii)
-+		mt7531_mxl_gpy_check(priv, storage);
- }
+ 		mt7530_read_port_stats64(priv, port, &stats);
++		if ((port == 5) && priv->p5_sgmii)
++			mt7531_mxl_gpy_check(priv, &stats);
  
- static int mib_work_delay=MT7530_MIB_WORK_DELAY;
+ 		spin_lock_bh(&priv->stats_lock);
+ 		priv->ports[port].stats = stats;

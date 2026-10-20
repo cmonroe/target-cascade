@@ -1,14 +1,14 @@
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -3845,6 +3845,7 @@ static int airoha_alloc_gdm_device(struc
+@@ -3935,6 +3935,7 @@ static int airoha_alloc_gdm_device(struc
  				   struct airoha_gdm_port *port,
  				   int nbq, struct device_node *np)
  {
 +	const char *name = of_get_property(np, "label", NULL);
  	struct net_device *netdev;
  	struct airoha_gdm_dev *dev;
- 	u8 index;
-@@ -3858,6 +3859,9 @@ static int airoha_alloc_gdm_device(struc
+ 	int err, i;
+@@ -3948,6 +3949,9 @@ static int airoha_alloc_gdm_device(struc
  		return -ENOMEM;
  	}
  

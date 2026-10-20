@@ -45,7 +45,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -1086,7 +1086,10 @@ static void flow_offload_work_handler(st
+@@ -1085,7 +1085,10 @@ static void flow_offload_work_handler(st
  			WARN_ON_ONCE(1);
  	}
  
@@ -54,6 +54,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	 * the gc sees the bit clear and can free the flow.
 +	 */
 +	clear_bit_unlock(NF_FLOW_HW_PENDING, &offload->flow->flags);
- 	kfree(offload);
- }
- 
+ 	if (offload->cmd == FLOW_CLS_DESTROY) {
+ 		/* Publish after the worker's last flow access. */
+ 		smp_mb__before_atomic();

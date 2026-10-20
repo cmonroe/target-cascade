@@ -1,6 +1,6 @@
 --- a/drivers/net/ethernet/airoha/airoha_regs.h
 +++ b/drivers/net/ethernet/airoha/airoha_regs.h
-@@ -989,6 +989,7 @@ struct airoha_qdma_fwd_desc {
+@@ -990,6 +990,7 @@ struct airoha_qdma_fwd_desc {
  
  #define PSE_FC_CFG						(0x0098)
  #define PSE_PORT7_SHARE_DIS				BIT(23)

@@ -4,8 +4,8 @@ Date: Wed, 16 Nov 2022 12:16:41 -0800
 Subject: [PATCH] OWRT-6281 mtk reg rd wr added
 
 ---
- drivers/net/dsa/mt7530.c | 87 +++++++++++++++++++++++++++++++++++++++-
- 1 file changed, 86 insertions(+), 1 deletion(-)
+ drivers/net/dsa/mt7530.c |   81 +++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 81 insertions(+)
 
 --- a/drivers/net/dsa/mt7530.c
 +++ b/drivers/net/dsa/mt7530.c
@@ -17,24 +17,7 @@ Subject: [PATCH] OWRT-6281 mtk reg rd wr added
  
  #include "mt7530.h"
  
-@@ -873,6 +874,7 @@ mt7530_mib_fetch_port_stat(struct mt7530
- 	}
- }
- 
-+static int mib_work_delay=MT7530_MIB_WORK_DELAY;
- static void
- mt7530_mib_work_func(struct work_struct *work)
- {
-@@ -890,7 +892,7 @@ mt7530_mib_work_func(struct work_struct
- 	spin_unlock(&priv->stats_lock);
- 
- 	schedule_delayed_work(&priv->mib_work,
--			      msecs_to_jiffies(MT7530_MIB_WORK_DELAY));
-+			      msecs_to_jiffies(mib_work_delay));
- }
- 
- static void
-@@ -3237,6 +3239,86 @@ static const struct phylink_pcs_ops mt75
+@@ -3257,6 +3258,82 @@ static const struct phylink_pcs_ops mt75
  	.pcs_an_restart = mt7530_pcs_an_restart,
  };
  
@@ -90,10 +73,6 @@ Subject: [PATCH] OWRT-6281 mtk reg rd wr added
 +		
 +	} else if( strcmp(cmd,"regwr")==0 ) {
 +		n=sscanf(regbuf,"%s %x %llx ",cmd,&offset,&val);
-+	} else if( strcmp(cmd,"mib_work_delay")==0 ) {
-+		n=sscanf(regbuf,"%s %d",cmd,&mib_work_delay);
-+		printk("%s:%d DSA mib_work_delay %d \n",__FUNCTION__,__LINE__,mib_work_delay);
-+		return (len);
 +	} else {
 +		return -EFAULT;
 +	}
@@ -121,9 +100,9 @@ Subject: [PATCH] OWRT-6281 mtk reg rd wr added
  static int
  mt753x_setup(struct dsa_switch *ds)
  {
-@@ -3543,6 +3625,10 @@ mt7530_probe_common(struct mt7530_priv *
- 	priv->mib_work_started = false;
- 	memset(priv->stats, 0, sizeof(priv->stats));
+@@ -3577,6 +3654,10 @@ mt7530_probe_common(struct mt7530_priv *
+ 
+ 	dev_set_drvdata(dev, priv);
  
 +	debugfs_dir = debugfs_create_dir("mtkreg", NULL);
 +	debugfs_create_file("regrdwr",(S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH), debugfs_dir, NULL, &mtk_common_reg_ops);

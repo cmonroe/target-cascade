@@ -128,7 +128,7 @@ total CPU usage.
  	}
  
  	/* Indicates CDM to parse the MTK special tag from CPU
-@@ -6262,10 +6267,7 @@ no_pcs:
+@@ -6266,10 +6271,7 @@ no_pcs:
  
  	mac->phylink = phylink;
  

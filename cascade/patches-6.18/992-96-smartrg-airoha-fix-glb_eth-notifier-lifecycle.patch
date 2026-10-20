@@ -28,7 +28,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -1864,6 +1864,10 @@ static void airoha_hw_cleanup(struct air
+@@ -1923,6 +1923,10 @@ static void airoha_hw_cleanup(struct air
  {
  	int i;
  
@@ -37,7 +37,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	 */
 +	arht_ppe_deinit();
  	for (i = 0; i < ARRAY_SIZE(eth->qdma); i++)
- 		airoha_qdma_cleanup(&eth->qdma[i]);
+ 		airoha_qdma_cleanup(eth, &eth->qdma[i]);
  	airoha_ppe_deinit(eth);
 --- a/drivers/net/ethernet/airoha/airoha_eth_extra.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth_extra.c
@@ -70,7 +70,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -1675,7 +1675,6 @@ int airoha_ppe_init(struct airoha_eth *e
+@@ -1674,7 +1674,6 @@ int airoha_ppe_init(struct airoha_eth *e
  	ppe->dev.ops.check_tx_skb = arht_ppe_check_tx_skb;
  	ppe->dev.priv = ppe;
  	ppe->eth = eth;
@@ -78,7 +78,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	ppe_num_entries = airoha_ppe_get_total_num_entries(ppe);
  	foe_size = ppe_num_entries * sizeof(struct airoha_foe_entry);
-@@ -1722,6 +1721,11 @@ int airoha_ppe_init(struct airoha_eth *e
+@@ -1721,6 +1720,11 @@ int airoha_ppe_init(struct airoha_eth *e
  	if (err)
  		goto error_l2_flow_table_destroy;
  
@@ -90,7 +90,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  
  error_l2_flow_table_destroy:
-@@ -1751,4 +1755,5 @@ void airoha_ppe_deinit(struct airoha_eth
+@@ -1750,4 +1754,5 @@ void airoha_ppe_deinit(struct airoha_eth
  	rhashtable_destroy(&eth->ppe->l2_flows);
  	rhashtable_destroy(&eth->flow_table);
  	debugfs_remove(eth->ppe->debugfs_dir);

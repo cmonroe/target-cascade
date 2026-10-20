@@ -88,7 +88,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  int aqr_phy_led_blink_set(struct phy_device *phydev, u8 index,
 --- a/drivers/net/phy/aquantia/aquantia_main.c
 +++ b/drivers/net/phy/aquantia/aquantia_main.c
-@@ -1294,9 +1294,22 @@ static int aqr107_probe(struct phy_devic
+@@ -1363,9 +1363,22 @@ static int aqr107_probe(struct phy_devic
  	if (ret)
  		return ret;
  
@@ -112,7 +112,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  
  static struct phy_driver aqr_driver[] = {
  {
-@@ -1340,6 +1353,7 @@ static struct phy_driver aqr_driver[] =
+@@ -1409,6 +1422,7 @@ static struct phy_driver aqr_driver[] =
  	PHY_ID_MATCH_MODEL(PHY_ID_AQR107),
  	.name		= "Aquantia AQR107",
  	.probe		= aqr107_probe,
@@ -120,7 +120,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	.get_rate_matching = aqr_gen2_get_rate_matching,
  	.config_init	= aqr_gen2_config_init,
  	.config_aneg    = aqr_config_aneg,
-@@ -1366,6 +1380,7 @@ static struct phy_driver aqr_driver[] =
+@@ -1435,6 +1449,7 @@ static struct phy_driver aqr_driver[] =
  	PHY_ID_MATCH_MODEL(PHY_ID_AQCS109),
  	.name		= "Aquantia AQCS109",
  	.probe		= aqr107_probe,
@@ -128,7 +128,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	.get_rate_matching = aqr_gen2_get_rate_matching,
  	.config_init	= aqcs109_config_init,
  	.config_aneg    = aqr_config_aneg,
-@@ -1393,6 +1408,7 @@ static struct phy_driver aqr_driver[] =
+@@ -1462,6 +1477,7 @@ static struct phy_driver aqr_driver[] =
  	PHY_ID_MATCH_MODEL(PHY_ID_AQR111),
  	.name		= "Aquantia AQR111",
  	.probe		= aqr107_probe,
@@ -136,7 +136,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	.get_rate_matching = aqr_gen2_get_rate_matching,
  	.config_init	= aqr_gen3_config_init,
  	.config_aneg    = aqr_config_aneg,
-@@ -1420,6 +1436,7 @@ static struct phy_driver aqr_driver[] =
+@@ -1489,6 +1505,7 @@ static struct phy_driver aqr_driver[] =
  	PHY_ID_MATCH_MODEL(PHY_ID_AQR111B0),
  	.name		= "Aquantia AQR111B0",
  	.probe		= aqr107_probe,
@@ -144,7 +144,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	.get_rate_matching = aqr_gen2_get_rate_matching,
  	.config_init	= aqr_gen3_config_init,
  	.config_aneg    = aqr_config_aneg,
-@@ -1457,6 +1474,7 @@ static struct phy_driver aqr_driver[] =
+@@ -1526,6 +1543,7 @@ static struct phy_driver aqr_driver[] =
  	PHY_ID_MATCH_MODEL(PHY_ID_AQR112),
  	.name		= "Aquantia AQR112",
  	.probe		= aqr107_probe,
@@ -152,7 +152,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	.config_init	= aqr_gen3_config_init,
  	.config_aneg    = aqr_config_aneg_set_prot,
  	.config_intr	= aqr_config_intr,
-@@ -1535,6 +1553,7 @@ static struct phy_driver aqr_driver[] =
+@@ -1604,6 +1622,7 @@ static struct phy_driver aqr_driver[] =
  	PHY_ID_MATCH_MODEL(PHY_ID_AQR412),
  	.name		= "Aquantia AQR412",
  	.probe		= aqr107_probe,
@@ -160,7 +160,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	.config_init	= aqr_gen3_config_init,
  	.config_aneg    = aqr_config_aneg_set_prot,
  	.config_intr	= aqr_config_intr,
-@@ -1577,6 +1596,7 @@ static struct phy_driver aqr_driver[] =
+@@ -1646,6 +1665,7 @@ static struct phy_driver aqr_driver[] =
  	PHY_ID_MATCH_MODEL(PHY_ID_AQR113),
  	.name		= "Aquantia AQR113",
  	.probe          = aqr107_probe,
@@ -168,7 +168,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	.get_rate_matching = aqr_gen2_get_rate_matching,
  	.config_init    = aqr_gen4_config_init,
  	.config_aneg    = aqr_config_aneg,
-@@ -1603,6 +1623,7 @@ static struct phy_driver aqr_driver[] =
+@@ -1672,6 +1692,7 @@ static struct phy_driver aqr_driver[] =
  	PHY_ID_MATCH_MODEL(PHY_ID_AQR113C),
  	.name           = "Aquantia AQR113C",
  	.probe          = aqr107_probe,
@@ -176,7 +176,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	.get_rate_matching = aqr_gen2_get_rate_matching,
  	.config_init    = aqr_gen4_config_init,
  	.config_aneg    = aqr_config_aneg,
-@@ -1629,6 +1650,7 @@ static struct phy_driver aqr_driver[] =
+@@ -1698,6 +1719,7 @@ static struct phy_driver aqr_driver[] =
  	PHY_ID_MATCH_MODEL(PHY_ID_AQR114C),
  	.name           = "Aquantia AQR114C",
  	.probe          = aqr107_probe,

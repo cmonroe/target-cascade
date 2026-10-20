@@ -1,6 +1,6 @@
 --- a/drivers/net/ethernet/airoha/airoha_eth.h
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
-@@ -388,37 +388,20 @@ struct action_info {
+@@ -425,37 +425,20 @@ struct action_info {
  	u32 act_dp:8;	/* UDF */
  };
  
@@ -43,7 +43,7 @@
  	u16 src_mac_lo;
  
  	u32 rsv1[2];
-@@ -525,7 +508,6 @@ struct airoha_foe_entry {
+@@ -562,7 +545,6 @@ struct airoha_foe_entry {
  		struct {
  			u32 ib1;
  			union {
@@ -53,7 +53,7 @@
  				struct airoha_foe_ipv4_dslite dslite;
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -35,7 +35,10 @@ static const struct rhashtable_params ai
+@@ -34,7 +34,10 @@ static const struct rhashtable_params ai
  static const struct rhashtable_params airoha_l2_flow_table_params = {
  	.head_offset = offsetof(struct airoha_flow_table_entry, l2_node),
  	.key_offset = offsetof(struct airoha_flow_table_entry, data.bridge),
@@ -65,7 +65,7 @@
  	.automatic_shrinking = true,
  };
  
-@@ -337,8 +340,8 @@ static void airoha_ppe_foe_set_bridge_ad
+@@ -336,8 +339,8 @@ static void airoha_ppe_foe_set_bridge_ad
  {
  	br->dest_mac_hi = get_unaligned_be32(eh->h_dest);
  	br->dest_mac_lo = get_unaligned_be16(eh->h_dest + 4);
@@ -76,7 +76,7 @@
  }
  
  static int airoha_ppe_foe_entry_prepare(struct airoha_eth *eth,
-@@ -363,7 +366,8 @@ static int airoha_ppe_foe_entry_prepare(
+@@ -362,7 +365,8 @@ static int airoha_ppe_foe_entry_prepare(
  	      AIROHA_FOE_IB1_BIND_TTL;
  	hwe->ib1 = val;
  
@@ -86,7 +86,7 @@
  	if (netdev) {
  		struct airoha_wdma_info info = {};
  
-@@ -443,7 +447,7 @@ static int airoha_ppe_foe_entry_prepare(
+@@ -442,7 +446,7 @@ static int airoha_ppe_foe_entry_prepare(
  		airoha_ppe_foe_set_bridge_addrs(&hwe->bridge, &data->eth);
  		hwe->bridge.data = qdata;
  		hwe->bridge.ib2 = val;
@@ -95,7 +95,7 @@
  	} else if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
  		hwe->ipv6.data = qdata;
  		hwe->ipv6.ib2 = val;
-@@ -462,7 +466,12 @@ static int airoha_ppe_foe_entry_prepare(
+@@ -461,7 +465,12 @@ static int airoha_ppe_foe_entry_prepare(
  	} else {
  		l2->dest_mac_hi = get_unaligned_be32(data->eth.h_dest);
  		l2->dest_mac_lo = get_unaligned_be16(data->eth.h_dest + 4);
@@ -109,7 +109,7 @@
  			struct airoha_foe_mac_info *mac_info;
  
  			l2->src_mac_hi = get_unaligned_be32(data->eth.h_source);
-@@ -584,16 +593,14 @@ u32 airoha_ppe_foe_get_entry_hash(struct
+@@ -583,16 +592,14 @@ u32 airoha_ppe_foe_get_entry_hash(struct
  		hv3 ^= hwe->ipv6.src_ip[0];
  		break;
  	case PPE_PKT_TYPE_BRIDGE: {
@@ -131,7 +131,7 @@
  		break;
  	}
  	case PPE_PKT_TYPE_IPV4_DSLITE:
-@@ -671,7 +678,7 @@ static void airoha_ppe_foe_flow_stats_up
+@@ -670,7 +677,7 @@ static void airoha_ppe_foe_flow_stats_up
  	if (type == PPE_PKT_TYPE_BRIDGE) {
  		data = &hwe->bridge.data;
  		ib2 = &hwe->bridge.ib2;
@@ -140,7 +140,7 @@
  	} else if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
  		data = &hwe->ipv6.data;
  		ib2 = &hwe->ipv6.ib2;
-@@ -902,19 +909,34 @@ airoha_ppe_foe_commit_subflow_entry(stru
+@@ -901,19 +908,34 @@ airoha_ppe_foe_commit_subflow_entry(stru
  	memcpy(&hwe, hwe_p, sizeof(*hwe_p));
  	hwe.ib1 = (hwe.ib1 & mask) | (e->data.ib1 & ~mask);
  

@@ -1,6 +1,6 @@
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -23,6 +23,8 @@
+@@ -22,6 +22,8 @@
  
  #include "airoha_regs.h"
  #include "airoha_eth.h"
@@ -9,7 +9,7 @@
  
  u32 airoha_rr(void __iomem *base, u32 offset)
  {
-@@ -4154,6 +4156,9 @@ static int airoha_probe(struct platform_
+@@ -4235,6 +4237,9 @@ static int airoha_probe(struct platform_
  	platform_set_drvdata(pdev, eth);
  
  	memset(&eth->extra_ops, 0, sizeof(eth->extra_ops));

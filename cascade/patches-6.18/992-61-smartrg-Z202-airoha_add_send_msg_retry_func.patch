@@ -1,6 +1,6 @@
 --- a/drivers/net/ethernet/airoha/airoha_npu.c
 +++ b/drivers/net/ethernet/airoha/airoha_npu.c
-@@ -25,7 +25,7 @@
+@@ -26,7 +26,7 @@
  
  static int __airoha_npu_send_msg(struct airoha_npu *npu, int func_id,
  				 const void *data, int len, void *reply,
@@ -9,7 +9,7 @@
  {
  	struct airoha_npu_core *core = &npu->cores[0]; /* FIXME: core */
  	u32 val, offset = 0;
-@@ -47,9 +47,9 @@ static int __airoha_npu_send_msg(struct
+@@ -48,9 +48,9 @@ static int __airoha_npu_send_msg(struct
  	 */
  	spin_lock_bh(&core->lock);
  
@@ -20,7 +20,7 @@
  	regmap_write(npu->regmap, REG_CR_MBQ0_CTRL(0) + offset, core->addr);
  	regmap_write(npu->regmap, REG_CR_MBQ0_CTRL(1) + offset, len);
  	val = FIELD_PREP(MBOX_MSG_FUNC_ID, func_id) | MBOX_MSG_WAIT_RSP;
-@@ -60,7 +60,12 @@ npu_send_msg_retry:
+@@ -61,7 +61,12 @@ npu_send_msg_retry:
  	ret = regmap_read_poll_timeout_atomic(npu->regmap,
  					      REG_CR_MBQ0_CTRL(3) + offset,
  					      val, (val & MBOX_MSG_DONE),
@@ -34,7 +34,7 @@
      is_err=0;
  	if (!ret && FIELD_GET(MBOX_MSG_STATUS, val) != NPU_MBOX_SUCCESS) {
  		retry_cnt++;
-@@ -85,6 +90,7 @@ npu_send_msg_retry:
+@@ -86,6 +91,7 @@ npu_send_msg_retry:
  	}
  	arht_npu_retry_send_msg(npu, ret, val, core->addr, len, func_id);
  
@@ -42,7 +42,7 @@
  	/* Copy the trailing reply_len bytes of the response. */
  	if (!ret && reply)
  		memcpy(reply, core->buf + len - reply_len, reply_len);
-@@ -97,7 +103,13 @@ npu_send_msg_retry:
+@@ -98,7 +104,13 @@ npu_send_msg_retry:
  int airoha_npu_send_msg(struct airoha_npu *npu, int func_id,
  			void *data, int len)
  {
@@ -57,7 +57,7 @@
  }
  
  static int airoha_npu_load_firmware(struct device *dev, void __iomem *addr,
-@@ -381,7 +393,7 @@ int airoha_npu_wlan_msg_send(struct airo
+@@ -382,7 +394,7 @@ int airoha_npu_wlan_msg_send(struct airo
  	wlan_data->func_id = func_id;
  	memcpy(wlan_data->d, data, data_len);
  
@@ -66,7 +66,7 @@
  	kfree(wlan_data);
  
  	return err;
-@@ -404,7 +416,7 @@ int airoha_npu_wlan_msg_get(struct airoh
+@@ -405,7 +417,7 @@ int airoha_npu_wlan_msg_get(struct airoh
  	wlan_data->func_id = func_id;
  
  	err = __airoha_npu_send_msg(npu, NPU_FUNC_WIFI, wlan_data, len,

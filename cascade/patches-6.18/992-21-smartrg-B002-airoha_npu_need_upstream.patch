@@ -1,6 +1,6 @@
 --- a/drivers/net/ethernet/airoha/airoha_npu.c
 +++ b/drivers/net/ethernet/airoha/airoha_npu.c
-@@ -13,16 +13,8 @@
+@@ -14,16 +14,8 @@
  #include <linux/regmap.h>
  
  #include "airoha_eth.h"
@@ -18,7 +18,7 @@
  /*
   * Mailbox DMA payload size. Covers sizeof(struct ppe_mbox_data) (28) and
   * WLAN TLV messages (header + payload); largest in-tree WLAN payload today
-@@ -30,142 +22,6 @@
+@@ -31,142 +23,6 @@
   */
  #define AIROHA_NPU_MBOX_SIZE			256
  
@@ -161,7 +161,7 @@
  static int __airoha_npu_send_msg(struct airoha_npu *npu, int func_id,
  				 const void *data, int len, void *reply,
  				 u16 reply_len)
-@@ -202,9 +58,7 @@ static int __airoha_npu_send_msg(struct
+@@ -203,9 +59,7 @@ static int __airoha_npu_send_msg(struct
  	ret = regmap_read_poll_timeout_atomic(npu->regmap,
  					      REG_CR_MBQ0_CTRL(3) + offset,
  					      val, (val & MBOX_MSG_DONE),
@@ -172,7 +172,7 @@
  
  	/* Copy the trailing reply_len bytes of the response. */
  	if (!ret && reply)
-@@ -215,8 +69,8 @@ static int __airoha_npu_send_msg(struct
+@@ -216,8 +70,8 @@ static int __airoha_npu_send_msg(struct
  	return ret;
  }
  
@@ -183,7 +183,7 @@
  {
  	return __airoha_npu_send_msg(npu, func_id, data, len, data, len);
  }
-@@ -485,7 +339,7 @@ out:
+@@ -486,7 +340,7 @@ out:
  	return err;
  }
  
@@ -192,7 +192,7 @@
  				    enum airoha_npu_wlan_set_cmd func_id,
  				    void *data, int data_len, gfp_t gfp)
  {
-@@ -508,7 +362,7 @@ static int airoha_npu_wlan_msg_send(stru
+@@ -509,7 +363,7 @@ static int airoha_npu_wlan_msg_send(stru
  	return err;
  }
  
@@ -201,7 +201,7 @@
  				   enum airoha_npu_wlan_get_cmd func_id,
  				   void *data, int data_len, gfp_t gfp)
  {
-@@ -551,29 +405,63 @@ airoha_npu_wlan_set_reserved_memory(stru
+@@ -552,29 +406,63 @@ airoha_npu_wlan_set_reserved_memory(stru
  					sizeof(val), GFP_KERNEL);
  }
  
@@ -271,7 +271,7 @@
  	if (err)
  		return err;
  
-@@ -586,8 +474,7 @@ static int airoha_npu_wlan_init_memory(s
+@@ -587,8 +475,7 @@ static int airoha_npu_wlan_init_memory(s
  	}
  
  	cmd = WLAN_FUNC_SET_WAIT_IS_FORCE_TO_CPU;

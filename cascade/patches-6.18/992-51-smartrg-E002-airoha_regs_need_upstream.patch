@@ -77,7 +77,7 @@
  /* RX MSG1 */
  #define QDMA_ETH_RXMSG_DEI_MASK		BIT(31)
  #define QDMA_ETH_RXMSG_IP6_MASK		BIT(30)
-@@ -952,4 +981,19 @@ struct airoha_qdma_fwd_desc {
+@@ -953,4 +982,19 @@ struct airoha_qdma_fwd_desc {
  	__le32 rsv1;
  };
  

@@ -1,19 +1,27 @@
 From 3998f45bfea096436466b29aeef194903f9605a8 Mon Sep 17 00:00:00 2001
 From: Tim Hayes <tim.hayes@smartrg.com>
 Date: Wed, 7 Oct 2020 07:53:03 -0700
-Subject: [PATCH] OWRT-5535: net: dsa: mt7530: add get_stats
+Subject: [PATCH] net: dsa: mt7530: map all MIB counters to the netdev stats
 
-add get_stats64 to update netdev stats using RMON counters
+The netdev stats of a switch port carry only the packet, byte,
+drop and CRC error counts. The MIB block also counts collisions,
+receive errors, filter drops and multicast frames, and an operator
+does not see them in the interface statistics.
+
+Each entry of the MIB table names the netdev stats field that its
+counter adds to. One read of the table fills the stats of an MMIO
+switch and the stats cache of an MDIO switch, so both give the same
+counts.
 
 Signed-off-by: Tim Hayes <tim.hayes@smartrg.com>
 ---
- drivers/net/dsa/mt7530.c |  202 +++++++++++++++++++++++++++++--------
- drivers/net/dsa/mt7530.h |   17 ---
- 2 files changed, 165 insertions(+), 54 deletions(-)
+ drivers/net/dsa/mt7530.c |  142 ++++++++++++++++++++++++++++++++---------------
+ drivers/net/dsa/mt7530.h |   13 ----
+ 2 files changed, 98 insertions(+), 57 deletions(-)
 
 --- a/drivers/net/dsa/mt7530.c
 +++ b/drivers/net/dsa/mt7530.c
-@@ -30,17 +30,95 @@ static struct mt753x_pcs *pcs_to_mt753x_
+@@ -33,17 +33,95 @@ static struct mt753x_pcs *pcs_to_mt753x_
  	return container_of(pcs, struct mt753x_pcs, pcs);
  }
  
@@ -118,89 +126,14 @@ Signed-off-by: Tim Hayes <tim.hayes@smartrg.com>
  };
  
  static void
-@@ -770,6 +848,72 @@ mt7530_get_ethtool_stats(struct dsa_swit
- 	}
- }
- 
-+static void
-+mt7530_mib_fetch_port_stat(struct mt7530_priv *priv, int port,
-+			 struct rtnl_link_stats64 *storage)
-+{
-+	const u32 base_reg = MT7530_PORT_MIB_COUNTER(port);
-+	u32 i;
-+
-+	for (i = 0; i < ARRAY_SIZE(mt7530_mib); i++) {
-+		const struct mt7530_mib_desc *mib = &mt7530_mib[i];
-+		u64 val;
-+
-+		/* skip counters with no link_stats mapping */
-+		if (!mib->stats)
-+			continue;
-+
-+		val = mt7530_read(priv, base_reg + mib->offset);
-+		if (mib->size == 2) {
-+			u64 hi = mt7530_read(priv, base_reg + mib->offset + 4);
-+			val |= hi << 32;
-+		}
-+
-+		mib->stats(storage, val);
-+	}
-+}
-+
-+static void
-+mt7530_mib_work_func(struct work_struct *work)
-+{
-+	struct rtnl_link_stats64 stats[MT7530_NUM_PORTS] = {0};
-+	struct mt7530_priv *priv;
-+	int port;
-+
-+	priv = container_of(work, struct mt7530_priv, mib_work.work);
-+
-+	for (port = 0; port < MT7530_NUM_PORTS; port++)
-+		mt7530_mib_fetch_port_stat(priv, port, &stats[port]);
-+
-+	spin_lock(&priv->stats_lock);
-+	memcpy(priv->stats, stats, sizeof(stats));
-+	spin_unlock(&priv->stats_lock);
-+
-+	schedule_delayed_work(&priv->mib_work,
-+			      msecs_to_jiffies(MT7530_MIB_WORK_DELAY));
-+}
-+
-+static void
-+mt7530_get_stats64(struct dsa_switch *ds, int port,
-+			struct rtnl_link_stats64 *stats)
-+{
-+	struct mt7530_priv *priv = ds->priv;
-+
-+	if (!stats) {
-+		dev_err(ds->dev, "NULL stats64 pointer\n");
-+		return;
-+	}
-+
-+	spin_lock(&priv->stats_lock);
-+	memcpy(stats, &priv->stats[port], sizeof(struct rtnl_link_stats64));
-+	spin_unlock(&priv->stats_lock);
-+
-+	if (!priv->mib_work_started) {
-+		priv->mib_work_started = true;
-+		schedule_delayed_work(&priv->mib_work, 0);
-+	}
-+}
-+
- static int
- mt7530_get_sset_count(struct dsa_switch *ds, int port, int sset)
+@@ -894,45 +972,21 @@ static void mt7530_get_rmon_stats(struct
+ static void mt7530_read_port_stats64(struct mt7530_priv *priv, int port,
+ 				     struct rtnl_link_stats64 *storage)
  {
-@@ -888,51 +1032,6 @@ static void mt7530_get_rmon_stats(struct
- 	*ranges = mt7530_rmon_ranges;
- }
++	const struct mt7530_mib_desc *mib;
+ 	uint64_t data;
++	int i;
  
--static void mt7530_get_stats64(struct dsa_switch *ds, int port,
--			       struct rtnl_link_stats64 *storage)
--{
--	struct mt7530_priv *priv = ds->priv;
--	uint64_t data;
--
 -	/* MIB counter doesn't provide a FramesTransmittedOK but instead
 -	 * provide stats for Unicast, Broadcast and Multicast frames separately.
 -	 * To simulate a global frame counter, read Unicast and addition Multicast
@@ -232,54 +165,27 @@ Signed-off-by: Tim Hayes <tim.hayes@smartrg.com>
 -
 -	mt7530_read_port_stats(priv, port, MT7530_PORT_MIB_RX_DROP, 1,
 -			       &storage->rx_dropped);
--
++	memset(storage, 0, sizeof(*storage));
+ 
 -	mt7530_read_port_stats(priv, port, MT7530_PORT_MIB_TX_DROP, 1,
 -			       &storage->tx_dropped);
--
++	for (i = 0; i < ARRAY_SIZE(mt7530_mib); i++) {
++		mib = &mt7530_mib[i];
++		if (!mib->stats)
++			continue;
+ 
 -	mt7530_read_port_stats(priv, port, MT7530_PORT_MIB_RX_CRC_ERR, 1,
 -			       &storage->rx_crc_errors);
--}
--
- static void mt7530_get_eth_ctrl_stats(struct dsa_switch *ds, int port,
- 				      struct ethtool_eth_ctrl_stats *ctrl_stats)
- {
-@@ -3293,11 +3392,11 @@ const struct dsa_switch_ops mt7530_switc
- 	.preferred_default_local_cpu_port = mt753x_preferred_default_local_cpu_port,
- 	.get_strings		= mt7530_get_strings,
- 	.get_ethtool_stats	= mt7530_get_ethtool_stats,
-+	.get_stats64		= mt7530_get_stats64,
- 	.get_sset_count		= mt7530_get_sset_count,
- 	.get_eth_mac_stats	= mt7530_get_eth_mac_stats,
- 	.get_rmon_stats		= mt7530_get_rmon_stats,
- 	.get_eth_ctrl_stats	= mt7530_get_eth_ctrl_stats,
--	.get_stats64		= mt7530_get_stats64,
- 	.set_ageing_time	= mt7530_set_ageing_time,
- 	.port_enable		= mt7530_port_enable,
- 	.port_disable		= mt7530_port_disable,
-@@ -3439,6 +3538,11 @@ mt7530_probe_common(struct mt7530_priv *
- 	mutex_init(&priv->reg_mutex);
- 	dev_set_drvdata(dev, priv);
- 
-+	spin_lock_init(&priv->stats_lock);
-+	INIT_DELAYED_WORK(&priv->mib_work, mt7530_mib_work_func);
-+	priv->mib_work_started = false;
-+	memset(priv->stats, 0, sizeof(priv->stats));
-+
- 	return 0;
++		mt7530_read_port_stats(priv, port, mib->offset, mib->size,
++				       &data);
++		mib->stats(storage, data);
++	}
  }
- EXPORT_SYMBOL_GPL(mt7530_probe_common);
-@@ -3446,6 +3550,8 @@ EXPORT_SYMBOL_GPL(mt7530_probe_common);
- void
- mt7530_remove_common(struct mt7530_priv *priv)
- {
-+	cancel_delayed_work_sync(&priv->mib_work);
-+
- 	if (priv->irq_domain)
- 		mt7530_free_mdio_irq(priv);
  
+ static void mt7530_stats_refresh(struct mt7530_priv *priv)
 --- a/drivers/net/dsa/mt7530.h
 +++ b/drivers/net/dsa/mt7530.h
-@@ -769,18 +769,7 @@ enum mt7531_xtal_fsel {
+@@ -769,19 +769,6 @@ enum mt7531_xtal_fsel {
  #define  REG_GSWCK_EN			BIT(0)
  #define  REG_TRGMIICK_EN		BIT(1)
  
@@ -295,18 +201,7 @@ Signed-off-by: Tim Hayes <tim.hayes@smartrg.com>
 -	unsigned int offset;
 -	const char *name;
 -};
-+#define MT7530_MIB_WORK_DELAY	1000 /* msecs */
- 
+-
  struct mt7530_fdb {
  	u16 vid;
-@@ -901,6 +890,10 @@ struct mt7530_priv {
- 	int (*create_sgmii)(struct mt7530_priv *priv);
- 	u8 active_cpu_ports;
- 	struct mdio_device *mdiodev;
-+	spinlock_t stats_lock;
-+	struct delayed_work mib_work;
-+	bool mib_work_started;
-+	struct rtnl_link_stats64 stats[MT7530_NUM_PORTS];
- };
- 
- struct mt7530_hw_vlan_entry {
+ 	u8 port_mask;

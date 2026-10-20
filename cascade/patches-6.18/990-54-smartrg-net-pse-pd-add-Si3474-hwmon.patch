@@ -88,7 +88,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 +#endif
 --- a/drivers/net/pse-pd/si3474.c
 +++ b/drivers/net/pse-pd/si3474.c
-@@ -92,7 +92,7 @@
+@@ -94,7 +94,7 @@
  #include <linux/platform_device.h>
  #include <linux/pse-pd/pse.h>
  
@@ -97,26 +97,34 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  
  #define MANUFACTURER_ID 0x08
  #define IC_ID 0x05
-@@ -135,18 +135,6 @@
- #define CHAN_MASK(chan) (0x03U << (2 * CHAN_IDX(chan)))
- #define CHAN_REG(base, chan) ((base) + (CHAN_IDX(chan) * 4))
+@@ -159,11 +159,6 @@
+ /* PORT12 / PORT34 PCUT_FAULT_4P bits of SUPPLY_EVENT */
+ #define CHAN_PCUT_FAULT_4P_BIT(chan) BIT(2 + CHAN_IDX(chan) / 2)
  
 -struct si3474_pi_desc {
 -	u8 chan[2];
 -	bool is_4p;
 -};
 -
+ /* Per-quad snapshot of the event registers, read clear-on-read */
+ struct si3474_events {
+ 	u8 power;
+@@ -172,14 +167,6 @@ struct si3474_events {
+ 	u8 supply;
+ };
+ 
 -struct si3474_priv {
 -	struct i2c_client *client[2];
 -	struct pse_controller_dev pcdev;
 -	struct device_node *np;
 -	struct si3474_pi_desc pi[SI3474_MAX_CHANS];
+-	unsigned long fault_pis;
 -};
 -
  static struct si3474_priv *to_si3474_priv(struct pse_controller_dev *pcdev)
  {
  	return container_of(pcdev, struct si3474_priv, pcdev);
-@@ -546,6 +534,10 @@ static int si3474_i2c_probe(struct i2c_c
+@@ -714,6 +701,10 @@ static int si3474_i2c_probe(struct i2c_c
  		return ret;
  	}
  
@@ -124,12 +132,12 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 +	if (ret < 0)
 +		dev_err(dev, "Hwmon probe failed: 0x%x\n", ret);
 +
- 	return 0;
- }
+ 	if (client->irq <= 0)
+ 		return 0;
  
 --- /dev/null
 +++ b/drivers/net/pse-pd/si3474.h
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,38 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Driver for the Skyworks Si3474 PoE PSE Controller
@@ -154,6 +162,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 +	struct pse_controller_dev pcdev;
 +	struct device_node *np;
 +	struct si3474_pi_desc pi[SI3474_MAX_CHANS];
++	unsigned long fault_pis;
 +};
 +
 +#if IS_REACHABLE(CONFIG_HWMON)

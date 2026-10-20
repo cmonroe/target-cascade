@@ -1,6 +1,6 @@
 --- a/drivers/net/ethernet/airoha/airoha_npu.c
 +++ b/drivers/net/ethernet/airoha/airoha_npu.c
-@@ -29,7 +29,7 @@ static int __airoha_npu_send_msg(struct
+@@ -30,7 +30,7 @@ static int __airoha_npu_send_msg(struct
  {
  	struct airoha_npu_core *core = &npu->cores[0]; /* FIXME: core */
  	u32 val, offset = 0;
@@ -9,7 +9,7 @@
  
  	if (len > AIROHA_NPU_MBOX_SIZE)
  		return -EINVAL;
-@@ -49,17 +49,40 @@ static int __airoha_npu_send_msg(struct
+@@ -50,17 +50,40 @@ static int __airoha_npu_send_msg(struct
  
  	memcpy(core->buf, data, len);
  
@@ -53,7 +53,7 @@
  	arht_npu_retry_send_msg(npu, ret, val, core->addr, len, func_id);
  
  	/* Copy the trailing reply_len bytes of the response. */
-@@ -470,11 +493,10 @@ static int airoha_npu_wlan_init_memory(s
+@@ -471,11 +494,10 @@ static int airoha_npu_wlan_init_memory(s
  	if (of_property_match_string(npu->dev->of_node, "memory-region-names",
  				     "ba") >= 0) {
  		cmd = WLAN_FUNC_SET_WAIT_DRAM_BA_NODE_ADDR;

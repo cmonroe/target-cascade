@@ -1,6 +1,6 @@
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -21,7 +21,8 @@
+@@ -20,7 +20,8 @@
   * configuration.
   */
  DEFINE_MUTEX(flow_offload_mutex);
@@ -10,7 +10,7 @@
  
  static const struct rhashtable_params airoha_flow_table_params = {
  	.head_offset = offsetof(struct airoha_flow_table_entry, node),
-@@ -343,7 +344,7 @@ static int airoha_ppe_foe_entry_prepare(
+@@ -342,7 +343,7 @@ static int airoha_ppe_foe_entry_prepare(
  					struct airoha_foe_entry *hwe,
  					struct net_device *netdev, int type,
  					struct airoha_flow_data *data,
@@ -19,7 +19,7 @@
  {
  	u32 qdata = FIELD_PREP(AIROHA_FOE_SHAPER_ID, 0x7f), ports_pad, val;
  	int wlan_etype = -EINVAL, dsa_port = airoha_get_dsa_port(&netdev);
-@@ -376,10 +377,15 @@ static int airoha_ppe_foe_entry_prepare(
+@@ -375,10 +376,15 @@ static int airoha_ppe_foe_entry_prepare(
  				     FIELD_PREP(AIROHA_FOE_MAC_WDMA_WCID,
  						info.wcid);
  		} else {
@@ -36,7 +36,7 @@
  			if (!airoha_is_valid_gdm_dev(eth, dev))
  				return -EINVAL;
  
-@@ -445,21 +451,26 @@ static int airoha_ppe_foe_entry_prepare(
+@@ -444,21 +450,26 @@ static int airoha_ppe_foe_entry_prepare(
  		l2->etype = ETH_P_IP;
  	}
  
@@ -77,7 +77,7 @@
  	}
  
  	if (data->vlan.num) {
-@@ -542,7 +553,7 @@ static int airoha_ppe_foe_entry_set_ipv6
+@@ -541,7 +552,7 @@ static int airoha_ppe_foe_entry_set_ipv6
  	return 0;
  }
  
@@ -86,7 +86,7 @@
  					 struct airoha_foe_entry *hwe)
  {
  	int type = FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, hwe->ib1);
-@@ -655,15 +666,15 @@ static void airoha_ppe_foe_flow_stats_up
+@@ -654,15 +665,15 @@ static void airoha_ppe_foe_flow_stats_up
  	if (type == PPE_PKT_TYPE_BRIDGE) {
  		data = &hwe->bridge.data;
  		ib2 = &hwe->bridge.ib2;
@@ -105,7 +105,7 @@
  	}
  
  	pse_port = FIELD_GET(AIROHA_FOE_IB2_PSE_PORT, *ib2);
-@@ -687,7 +698,7 @@ static void airoha_ppe_foe_flow_stats_up
+@@ -686,7 +697,7 @@ static void airoha_ppe_foe_flow_stats_up
  		FIELD_PREP(AIROHA_FOE_IB2_NBQ, nbq);
  }
  
@@ -114,7 +114,7 @@
  airoha_ppe_foe_get_entry_locked(struct airoha_ppe *ppe, u32 hash)
  {
  	u32 sram_num_entries = airoha_ppe_get_total_sram_num_entries(ppe);
-@@ -718,6 +729,7 @@ airoha_ppe_foe_get_entry_locked(struct a
+@@ -717,6 +728,7 @@ airoha_ppe_foe_get_entry_locked(struct a
  
  	return ppe->foe + hash * sizeof(struct airoha_foe_entry);
  }
@@ -122,7 +122,7 @@
  
  struct airoha_foe_entry *airoha_ppe_foe_get_entry(struct airoha_ppe *ppe,
  						  u32 hash)
-@@ -730,14 +742,15 @@ struct airoha_foe_entry *airoha_ppe_foe_
+@@ -729,14 +741,15 @@ struct airoha_foe_entry *airoha_ppe_foe_
  
  	return hwe;
  }
@@ -140,7 +140,7 @@
  		return false;
  
  	if (type > PPE_PKT_TYPE_IPV4_DSLITE)
-@@ -769,7 +782,7 @@ static int airoha_ppe_foe_commit_sram_en
+@@ -768,7 +781,7 @@ static int airoha_ppe_foe_commit_sram_en
  					REG_PPE_RAM_CTRL(ppe2));
  }
  
@@ -149,7 +149,7 @@
  				       struct airoha_foe_entry *e,
  				       u32 hash, bool rx_wlan)
  {
-@@ -785,6 +798,10 @@ static int airoha_ppe_foe_commit_entry(s
+@@ -784,6 +797,10 @@ static int airoha_ppe_foe_commit_entry(s
  
  	e->ib1 &= ~AIROHA_FOE_IB1_BIND_TIMESTAMP;
  	e->ib1 |= FIELD_PREP(AIROHA_FOE_IB1_BIND_TIMESTAMP, ts);
@@ -160,7 +160,7 @@
  	hwe->ib1 = e->ib1;
  
  	rcu_read_lock();
-@@ -805,6 +822,7 @@ unlock:
+@@ -804,6 +821,7 @@ unlock:
  
  	return err;
  }
@@ -168,7 +168,7 @@
  
  static void airoha_ppe_foe_remove_flow(struct airoha_ppe *ppe,
  				       struct airoha_flow_table_entry *e)
-@@ -936,9 +954,17 @@ static void airoha_ppe_foe_insert_entry(
+@@ -935,9 +953,17 @@ static void airoha_ppe_foe_insert_entry(
  		if (!airoha_ppe_foe_compare_entry(e, hwe))
  			continue;
  
@@ -186,15 +186,15 @@
  	}
  
  	if (commit_done)
-@@ -1099,6 +1125,7 @@ static int airoha_ppe_flow_offload_repla
- 	u8 dsfield = 0, l4proto = 0;
+@@ -1098,6 +1124,7 @@ static int airoha_ppe_flow_offload_repla
+ 	struct airoha_foe_entry hwe;
  	int err, i, offload_type;
  	u16 addr_type = 0;
 +	u32 priority = 0;
  
  	if (rhashtable_lookup(&eth->flow_table, &f->cookie,
  			      airoha_flow_table_params))
-@@ -1190,6 +1217,9 @@ static int airoha_ppe_flow_offload_repla
+@@ -1189,6 +1216,9 @@ static int airoha_ppe_flow_offload_repla
  			data.pppoe.sid = act->pppoe.sid;
  			data.pppoe.num++;
  			break;
@@ -204,7 +204,7 @@
  		default:
  			return -EOPNOTSUPP;
  		}
-@@ -1200,7 +1230,7 @@ static int airoha_ppe_flow_offload_repla
+@@ -1199,7 +1229,7 @@ static int airoha_ppe_flow_offload_repla
  		return -EINVAL;
  
  	err = airoha_ppe_foe_entry_prepare(eth, &hwe, odev, offload_type,
@@ -213,7 +213,7 @@
  	if (err)
  		return err;
  
-@@ -1275,6 +1305,9 @@ static int airoha_ppe_flow_offload_repla
+@@ -1274,6 +1304,9 @@ static int airoha_ppe_flow_offload_repla
  	e->cookie = f->cookie;
  	memcpy(&e->data, &hwe, sizeof(e->data));
  
@@ -223,7 +223,7 @@
  	err = airoha_ppe_foe_flow_commit_entry(eth->ppe, e);
  	if (err)
  		goto free_entry;
-@@ -1545,6 +1578,9 @@ void airoha_ppe_init_upd_mem(struct airo
+@@ -1544,6 +1577,9 @@ void airoha_ppe_init_upd_mem(struct airo
  		     FIELD_PREP(PPE_UPDMEM_ADDR_MASK, port->id) |
  		     FIELD_PREP(PPE_UPDMEM_OFFSET_MASK, 1) |
  		     PPE_UPDMEM_WR_MASK | PPE_UPDMEM_REQ_MASK);

@@ -20,7 +20,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -140,6 +140,13 @@ static int airoha_set_macaddr(struct air
+@@ -139,6 +139,13 @@ static int airoha_set_macaddr(struct air
  		return -EINVAL;
  	}
  
