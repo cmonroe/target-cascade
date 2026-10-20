@@ -136,9 +136,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
 +/* Detect wifi egress from the prepared FOE entry itself: the wdma branch of
-+ * airoha_ppe_foe_entry_prepare() selects FE_PSE_PORT_CDM4. Name-based checks
-+ * (airoha_ppe_is_wifi_dev) only match the MTK proprietary driver, and the
-+ * flow rule may carry the bridge netdev rather than the wlan vif.
++ * airoha_ppe_foe_entry_prepare() selects FE_PSE_PORT_CDM4. A check of the
++ * netdev (airoha_ppe_is_wifi_dev) misses wifi egress when the flow rule
++ * carries the bridge netdev rather than the wlan vif.
 + */
 +static bool arht_foe_entry_is_wifi(struct airoha_foe_entry *hwe)
 +{
