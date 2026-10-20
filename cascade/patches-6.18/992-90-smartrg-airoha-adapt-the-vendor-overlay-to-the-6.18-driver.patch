@@ -1,0 +1,130 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Sun, 27 Sep 2026 11:08:34 -0700
+Subject: [PATCH] net: airoha: adapt the vendor overlay to the 6.18 driver
+
+The vendor overlay does not build and run on the 6.18 driver. It
+calls a routine of the switch PHY driver, which this target does not
+build. It reads a net_device pointer that the 6.18 driver removed
+from the GDM device. It tests a WAN flag mask that the 6.18 driver
+replaced with a flag bit. Its transmit paths do not record the map
+type of a buffer. The 6.18 driver unmaps a sent buffer only when its
+queue entry records that type.
+
+A weak stub resolves the call, so the real routine wins if that
+driver is built. The GDM device has the pointer again, set at
+allocation. The overlay reads it in many places, and the overlay
+files must stay equal to the vendor files. The speedtest offload
+asks the driver whether a GDM device is on the LAN side. A plain
+rename of the flag would use bit number 0 as a mask. The transmit
+paths record a single mapping, and clear the record when they unmap a
+buffer after an error.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/airoha/airoha_eth.c  |    1 +
+ drivers/net/ethernet/airoha/airoha_eth.h  |    1 +
+ drivers/net/ethernet/airoha/arht_dp_api.c |   17 ++++++++++++++---
+ 3 files changed, 16 insertions(+), 3 deletions(-)
+
+--- a/drivers/net/ethernet/airoha/arht_dp_api.c
++++ b/drivers/net/ethernet/airoha/arht_dp_api.c
+@@ -61,7 +61,12 @@ extern int (*dynamic_ifc_pingpong_hook)(
+ extern spinlock_t ppe_lock, flow_offload_lock;
+ extern unchar ethmac_addr[6];
+ 
+-extern void EphyMonitor(void);
++/* EphyMonitor lives in the EPHY/switch PHY driver, which is out of scope
++ * for AN7581 PON; provide a weak no-op so the link resolves and the real
++ * implementation wins if that driver is ever built in.
++ */
++void __weak EphyMonitor(void);
++void __weak EphyMonitor(void) { }
+ extern int g_pon_serdes_eth;
+ 
+ /* airoha pon onu type
+@@ -1121,6 +1126,7 @@ int airoha_eth_transmit_packet(struct sk
+ 		e->skb = i ? NULL : skb;
+ 		e->dma_addr = addr;
+ 		e->dma_len = len;
++		e->dma_type = AIROHA_DMA_MAP_SINGLE;
+ 
+ 		e = list_first_entry(&q->tx_list, struct airoha_queue_entry,
+ 				     list);
+@@ -1166,6 +1172,7 @@ error_unmap:
+ 		dma_unmap_single(netdev->dev.parent, e->dma_addr, e->dma_len,
+ 				 DMA_TO_DEVICE);
+ 		e->dma_addr = 0;
++		e->dma_type = AIROHA_DMA_UNMAPPED;
+ 		list_move_tail(&e->list, &q->tx_list);
+ 	}
+ 
+@@ -1592,6 +1599,7 @@ int qdma_wan_tx(struct sk_buff *skb, u32
+ 		e->skb = i ? NULL : skb;
+ 		e->dma_addr = addr;
+ 		e->dma_len = len;
++		e->dma_type = AIROHA_DMA_MAP_SINGLE;
+ 
+ 		e = list_first_entry(&q->tx_list, struct airoha_queue_entry,
+ 				     list);
+@@ -1638,6 +1646,7 @@ error_unmap:
+ 		dma_unmap_single(netdev->dev.parent, e->dma_addr, e->dma_len,
+ 				 DMA_TO_DEVICE);
+ 		e->dma_addr = 0;
++		e->dma_type = AIROHA_DMA_UNMAPPED;
+ 		list_move_tail(&e->list, &q->tx_list);
+ 	}
+ 
+@@ -2311,7 +2320,7 @@ int speedtest_tx_offload(struct sk_buff
+ 	if(skb->dev && memcmp(skb->dev->name,"eth",3) == 0)
+ 	{
+ 		gdm_dev = airoha_ppe_get_gdm_dev(glb_eth, skb->dev);
+-		if (arht_is_valid_gdm_dev(glb_eth, gdm_dev) && !(gdm_dev->flags & AIROHA_PRIV_F_WAN))
++		if (arht_is_valid_gdm_dev(glb_eth, gdm_dev) && airoha_is_lan_gdm_dev(gdm_dev))
+ 			return 0;
+ 	}
+ 
+@@ -2413,7 +2422,7 @@ int speedtest_tx_offload(struct sk_buff
+ 	if(skb->dev && memcmp(skb->dev->name,"eth",3) == 0)
+ 	{
+ 		gdm_dev = airoha_ppe_get_gdm_dev(glb_eth, skb->dev);
+-		if (arht_is_valid_gdm_dev(glb_eth, gdm_dev) && !(gdm_dev->flags & AIROHA_PRIV_F_WAN))
++		if (arht_is_valid_gdm_dev(glb_eth, gdm_dev) && airoha_is_lan_gdm_dev(gdm_dev))
+ 			return 0;
+ 	}
+ 
+@@ -2705,6 +2714,7 @@ int airoha_eth_fast_tx(struct sk_buff *s
+ 		e->skb = i ? NULL : skb;
+ 		e->dma_addr = addr;
+ 		e->dma_len = len;
++		e->dma_type = AIROHA_DMA_MAP_SINGLE;
+ 
+ 		e = list_first_entry(&q->tx_list, struct airoha_queue_entry,
+ 				     list);
+@@ -2744,6 +2754,7 @@ error_unmap:
+ 		dma_unmap_single(netdev->dev.parent, e->dma_addr, e->dma_len,
+ 				 DMA_TO_DEVICE);
+ 		e->dma_addr = 0;
++		e->dma_type = AIROHA_DMA_UNMAPPED;
+ 		list_move_tail(&e->list, &q->tx_list);
+ 	}
+ 
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -4159,6 +4159,7 @@ static int airoha_alloc_gdm_device(struc
+ 
+ 	netdev->dev.of_node = of_node_get(np);
+ 	dev = netdev_priv(netdev);
++	dev->dev = netdev;
+ 	u64_stats_init(&dev->stats.syncp);
+ 	for (i = 0; i < ARRAY_SIZE(dev->txq_lock); i++)
+ 		spin_lock_init(&dev->txq_lock[i]);
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -702,6 +702,7 @@ struct airoha_gdm_dev {
+ 	struct airoha_qdma __rcu *qdma;
+ 	struct airoha_gdm_port *port;
+ 	struct airoha_eth *eth;
++	struct net_device *dev;
+ 
+ 	DECLARE_BITMAP(qos_sq_bmap, AIROHA_MAX_NUM_CHANNELS);
+ 	struct {
