@@ -71,6 +71,7 @@
 
 	voip_pcm: pcm@1fbd0000 {
 		compatible = "airoha,an7581-pcm";
+		#sound-dai-cells = <0>;
 		reg = <0x0 0x1fbd0000 0x0 0x1000>;
 		interrupts = <GIC_SPI 27 IRQ_TYPE_LEVEL_HIGH>;
 		resets = <&scuclk EN7581_PCM1_RST>;
@@ -114,6 +115,7 @@
 
 	dummy_codec: dummy_codec {
 		compatible = "d2,slic-dummy-codec";
+		#sound-dai-cells = <0>;
 	};
 
 	sound_si3218x {

@@ -28,3 +28,8 @@
 		memory-region = <&bootdata_reserved>;
 	};
 };
+
+/* The sound node of an7581.dtsi uses the AFE as a DAI provider. */
+&afe {
+	#sound-dai-cells = <0>;
+};

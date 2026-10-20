@@ -41,6 +41,7 @@
 
 	dummy_codec: dummy_codec {
 		compatible = "d2,slic-dummy-codec";
+		#sound-dai-cells = <0>;
 	};
 
 	sound_si3218x {
@@ -59,6 +60,7 @@
 
 &afe {
 	compatible = "mediatek,mt7986-afe";
+	#sound-dai-cells = <0>;
 
 	pinctrl-names = "default";
 	pinctrl-0 = <&pcm_pins>;
