@@ -56,3 +56,48 @@ timer stopped when it sent no query. Mainline has the same code, so the
 change can go to netdev. Do not ship it on a `br0` without per-VLAN
 snooping: a querier of one VLAN would then turn on IPv6 snooping in every
 VLAN (SDG-9685).
+
+## A stats read sets the flow timeout from a lastused that means nothing
+
+**Status:** Known, not addressed. Found on 2026-10-21 during the work on
+SDG-10147, on an SDG-8712v with image 26.11.0.101, kernel 6.18.55. Mainline
+has the same code in `flow_offload_work_stats()`.
+
+### Symptom
+
+A flow whose two directions stay on the CPU, so that the PPE never binds its
+entry, leaves the flowtable about 4 s after its last packet, not 30 s after
+it. A UDP flow with one packet every 2 s in each direction left the
+flowtable at 185 s, 4 s after its last packet. The flow had been offloaded
+at 49 s.
+
+### Root cause
+
+- `flow_offload_work_stats()` sets `flow->timeout` to
+  `max_t(u64, flow->timeout, lastused + timeout)`. `flow->timeout` is u32,
+  and `INITIAL_JIFFIES` puts the 64-bit jiffies above 2^32 five minutes
+  after boot. From then on, the maximum always takes the second value, so
+  the read can also shorten the timeout.
+- The MediaTek driver takes `lastused` from the timestamp in
+  `entry->data.ib1` (`__mtk_foe_entry_idle_time()`). For an entry that never
+  bound, that value has no meaning. In the test above, it was about the
+  time of the offload.
+- `nf_flow_offload_stats()` queues this read when the software path did not
+  refresh the flow for 3 s. The read then puts the timeout of the idle flow
+  in the past, and the next gc pass tears the flow down.
+- From the code, not tested: the timestamp of NETSYS v2 and later has 8 bits
+  (`MTK_FOE_IB1_BIND_TIMESTAMP_V2`). After it wraps, the same read can also
+  keep an idle flow longer than its timeout.
+
+### Why it is left alone
+
+The flow goes back to the slow path, and the flowtable takes it again at
+its next packets. Conntrack keeps the connection and its counts. The
+SDG-10147 patch keeps its poll for the counters away from the timeout: on an
+active flow, the same overwrite tore a flow down three times in 135 s.
+
+### Direction
+
+Compare the two timeouts as u32 with wrap (`(s32)(new - old) > 0`), and take
+`lastused` only from a direction that reported packets in the read. Mainline
+has the same code, so the change can go to netfilter-devel.
