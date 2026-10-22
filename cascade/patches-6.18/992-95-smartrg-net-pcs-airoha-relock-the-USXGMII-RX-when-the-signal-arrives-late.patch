@@ -1,0 +1,205 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 22 Oct 2026 05:06:23 -0700
+Subject: [PATCH] net: pcs: airoha: relock the USXGMII RX when the signal arrives late
+
+On a port open, the PHY attach soft-resets the PHY, and its SerDes
+stays down for some seconds. Phylink brings the PCS up at once, so the
+receiver runs its lock-to-data step on no signal. When the PHY SerDes
+returns, the RX status comes up, but AN never completes. The partner
+word stays zero, and the port never gets a link. An AN restart acts
+only on the AN state machine and does not help.
+
+After every bring-up, the PCS relocks the receiver once, when signal
+detect first reports a signal, unless the link already came up. If the
+receiver is up with a signal but AN stays incomplete for five polls in
+a row, the PCS acts again. Without block lock, it relocks the
+receiver; with block lock, it toggles AN enable.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/pcs/airoha/pcs-airoha-common.c |   23 ++++--
+ drivers/net/pcs/airoha/pcs-airoha.h        |   12 ++-
+ drivers/net/pcs/airoha/pcs-an7581.c        |   71 +++++++++++++++++--
+ 3 files changed, 90 insertions(+), 16 deletions(-)
+
+--- a/drivers/net/pcs/airoha/pcs-airoha-common.c
++++ b/drivers/net/pcs/airoha/pcs-airoha-common.c
+@@ -408,14 +408,6 @@ static void airoha_pcs_get_state_usxgmii
+ 	struct airoha_pcs_maps *maps = &priv->maps[index];
+ 	u32 an_done, lpa;
+ 
+-	/* Trigger HW workaround if needed. If an error is reported,
+-	 * consider link down and test again later.
+-	 */
+-	if (data->rxlock_workaround && data->rxlock_workaround(priv, index)) {
+-		state->link = false;
+-		return;
+-	}
+-
+ 	/* Toggle AN Status */
+ 	regmap_set_bits(maps->usxgmii_pcs, AIROHA_PCS_USXGMII_PCS_AN_CONTROL_6,
+ 			AIROHA_PCS_USXGMII_TOG_PCS_AUTONEG_STS);
+@@ -428,6 +420,15 @@ static void airoha_pcs_get_state_usxgmii
+ 	state->link = !!(lpa & MDIO_USXGMII_LINK);
+ 	state->an_complete = !!(an_done & AIROHA_PCS_USXGMII_PCS_AN_COMPLETE);
+ 
++	/* Trigger HW workaround if needed. If an error is reported,
++	 * consider link down and test again later.
++	 */
++	if (data->rxlock_workaround &&
++	    data->rxlock_workaround(priv, index, state->an_complete)) {
++		state->link = false;
++		return;
++	}
++
+ 	phylink_decode_usxgmii_word(state, lpa);
+ }
+ 
+@@ -510,6 +511,12 @@ static int airoha_pcs_config(struct phyl
+ 	priv->interface = interface;
+ 	data = priv->data;
+ 
++	/* The bring-up locks the receiver to whatever signal is present; a
++	 * PHY SerDes that is still in reset returns seconds later.
++	 */
++	priv->rx_relock_pending = interface == PHY_INTERFACE_MODE_USXGMII;
++	priv->nolink_polls = 0;
++
+ 	/* Apply Analog and Digital configuration for PCS */
+ 	if (data->bringup) {
+ 		ret = data->bringup(priv, index, interface);
+--- a/drivers/net/pcs/airoha/pcs-airoha.h
++++ b/drivers/net/pcs/airoha/pcs-airoha.h
+@@ -1667,6 +1667,10 @@ struct airoha_pcs_priv {
+ 	struct phy *phy;
+ 
+ 	bool manual_rx_calib;
++
++	/* USXGMII RX: relock once on the first signal after a bring-up */
++	bool rx_relock_pending;
++	unsigned int nolink_polls;
+ };
+ 
+ struct airoha_pcs_port {
+@@ -1689,7 +1693,8 @@ struct airoha_pcs_match_data {
+ 	int (*bringup)(struct airoha_pcs_priv *priv,
+ 		       int index, phy_interface_t interface);
+ 	void (*link_up)(struct airoha_pcs_priv *priv, int index);
+-	int (*rxlock_workaround)(struct airoha_pcs_priv *priv, int index);
++	int (*rxlock_workaround)(struct airoha_pcs_priv *priv, int index,
++				 bool an_complete);
+ };
+ 
+ #define to_airoha_pcs_port(n) container_of(n, struct airoha_pcs_port, pcs)
+@@ -1703,7 +1708,8 @@ int an7581_pcs_usb_bringup(struct airoha
+ 			   int index, phy_interface_t interface);
+ 
+ void an7581_pcs_phya_link_up(struct airoha_pcs_priv *priv, int index);
+-int an7581_pcs_rxlock_workaround(struct airoha_pcs_priv *priv, int index);
++int an7581_pcs_rxlock_workaround(struct airoha_pcs_priv *priv, int index,
++				 bool an_complete);
+ #else
+ static inline int an7581_pcs_alloc_regmap_fields(struct airoha_pcs_priv *priv)
+ {
+@@ -1733,7 +1739,7 @@ static inline void an7581_pcs_phya_link_
+ }
+ 
+ static inline int an7581_pcs_rxlock_workaround(struct airoha_pcs_priv *priv,
+-					       int index)
++					       int index, bool an_complete)
+ {
+ 	return 0;
+ }
+--- a/drivers/net/pcs/airoha/pcs-an7581.c
++++ b/drivers/net/pcs/airoha/pcs-an7581.c
+@@ -2067,24 +2067,85 @@ static bool an7581_pcs_have_rx_signal(st
+ 	return count >= 4;
+ }
+ 
+-int an7581_pcs_rxlock_workaround(struct airoha_pcs_priv *priv, int index)
++/* Consecutive link state polls with the receiver up and a signal present
++ * but AN still incomplete before the PCS acts again.
++ */
++#define AN7581_PCS_NOLINK_POLLS		5
++
++static void an7581_pcs_an_toggle(struct airoha_pcs_maps *maps)
++{
++	regmap_clear_bits(maps->usxgmii_pcs, AIROHA_PCS_USXGMII_PCS_AN_CONTROL_0,
++			  AIROHA_PCS_USXGMII_AN_ENABLE);
++
++	usleep_range(1000, 2000);
++
++	regmap_set_bits(maps->usxgmii_pcs, AIROHA_PCS_USXGMII_PCS_AN_CONTROL_0,
++			AIROHA_PCS_USXGMII_AN_ENABLE);
++}
++
++int an7581_pcs_rxlock_workaround(struct airoha_pcs_priv *priv, int index,
++				 bool an_complete)
+ {
+ 	struct airoha_pcs_maps *maps = &priv->maps[index];
++	bool rx_up, an_enabled;
+ 	u32 val;
+ 
+-	/* Check if PCS is UP or Down */
+ 	regmap_read(maps->usxgmii_pcs, AIROHA_PCS_USXGMII_PCS_STUS_1, &val);
+-	if (val & AIROHA_PCS_USXGMII_PCS_RX_LINK_STATUS_UP)
++	rx_up = val & AIROHA_PCS_USXGMII_PCS_RX_LINK_STATUS_UP;
++
++	regmap_read(maps->usxgmii_pcs, AIROHA_PCS_USXGMII_PCS_AN_CONTROL_0, &val);
++	an_enabled = val & AIROHA_PCS_USXGMII_AN_ENABLE;
++
++	if (rx_up && (an_complete || !an_enabled) && !priv->rx_relock_pending) {
++		priv->nolink_polls = 0;
+ 		return 0;
++	}
+ 
+ 	/* Validate if this is consistent with RX SigDet module */
+-	if (!an7581_pcs_have_rx_signal(priv, index))
++	if (!an7581_pcs_have_rx_signal(priv, index)) {
++		priv->nolink_polls = 0;
+ 		return 0;
++	}
++
++	/* The first signal after a bring-up: the CDR locked to data without
++	 * a partner, so lock it again unless the link already came up.
++	 */
++	if (priv->rx_relock_pending) {
++		priv->rx_relock_pending = false;
++		if (rx_up && (an_complete || !an_enabled))
++			return 0;
++
++		dev_dbg(priv->dev, "USXGMII RX relock on first signal\n");
++		an7581_pcs_cdr_reset(priv, index, PHY_INTERFACE_MODE_NA, false);
++		return -EINVAL;
++	}
+ 
+ 	/* If PCS is down but RX SigDet module detected signal,
+ 	 * trigger CDR reset.
+ 	 */
+-	an7581_pcs_cdr_reset(priv, index, PHY_INTERFACE_MODE_NA, false);
++	if (!rx_up) {
++		priv->nolink_polls = 0;
++		an7581_pcs_cdr_reset(priv, index, PHY_INTERFACE_MODE_NA, false);
++		return -EINVAL;
++	}
++
++	if (++priv->nolink_polls < AN7581_PCS_NOLINK_POLLS)
++		return 0;
++	priv->nolink_polls = 0;
++
++	/* Without block lock, the receiver never aligned to the 66b blocks
++	 * and the PCS cannot decode a partner word. With block lock, the AN
++	 * block missed a partner that appeared late.
++	 */
++	regmap_read(maps->usxgmii_pcs, AIROHA_PCS_USXGMII_BASE_R_10GB_T_PCS_STUS_1,
++		    &val);
++	if (val & AIROHA_PCS_USXGMII_PCS_BLK_LK) {
++		dev_dbg(priv->dev, "USXGMII AN incomplete with block lock, toggling AN\n");
++		an7581_pcs_an_toggle(maps);
++	} else {
++		dev_dbg(priv->dev, "USXGMII RX up without block lock, relocking\n");
++		an7581_pcs_cdr_reset(priv, index, PHY_INTERFACE_MODE_NA, false);
++	}
+ 
+ 	/* Report there is an error with Link Detection and we
+ 	 * should test again later.

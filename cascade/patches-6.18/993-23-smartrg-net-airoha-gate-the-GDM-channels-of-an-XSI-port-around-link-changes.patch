@@ -1,0 +1,195 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 22 Oct 2026 05:06:23 -0700
+Subject: [PATCH] net: airoha: gate the GDM channels of an XSI port around link changes
+
+The GDM TX and RX channels of an XSI port stay enabled from reset, and
+the phylink MAC ops set only the GDM4 fragment sizes. The data path
+therefore stays open while the PCS stops and resets the XFI MAC bus,
+at a link change or a port open. GDM4 can then hold a frame on its MAC
+bus interface, and its TX stalls. Its output queue fills the shared
+PSE buffer, and every port drops.
+
+On link down, the MAC ops turn off the GDM channels of the port. For
+GDM4, they also wait for the MAC bus interface to go idle and release
+the TX channel before the PCS stops the bus. On link up, they turn the
+channels on again after the PCS starts the bus. The channels of a
+phylink port stay off from probe until its first link up. A mutex
+serializes these writes, because each device of a port has its own
+phylink instance.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/airoha/airoha_eth.c  |  100 +++++++++++++++++---
+ drivers/net/ethernet/airoha/airoha_eth.h  |    5 +
+ drivers/net/ethernet/airoha/airoha_regs.h |    5 +
+ 3 files changed, 99 insertions(+), 11 deletions(-)
+
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -3976,21 +3976,13 @@ static void airoha_mac_config(struct phy
+ {
+ }
+ 
+-static void airoha_mac_link_up(struct phylink_config *config, struct phy_device *phy,
+-			       unsigned int mode, phy_interface_t interface,
+-			       int speed, int duplex, bool tx_pause, bool rx_pause)
++static void airoha_mac_gdm4_set_frag(struct airoha_gdm_dev *dev, int speed)
+ {
+-	struct airoha_gdm_dev *dev = container_of(config, struct airoha_gdm_dev,
+-						  phylink_config);
+ 	struct airoha_gdm_port *port = dev->port;
+ 	struct airoha_eth *eth = dev->eth;
+ 	u32 frag_size_tx, frag_size_rx;
+ 	u32 mask, val;
+ 
+-	/* TX/RX frag is configured only for GDM4 */
+-	if (port->id != AIROHA_GDM4_IDX)
+-		return;
+-
+ 	switch (speed) {
+ 	case SPEED_10000:
+ 	case SPEED_5000:
+@@ -4034,10 +4026,82 @@ static void airoha_mac_link_up(struct ph
+ 	spin_unlock(&port->lock);
+ }
+ 
+-/* Nothing to do in MAC, everything is handled in PCS */
++static void airoha_gdm_set_chn_enable(struct airoha_gdm_port *port,
++				      bool enable)
++{
++	struct airoha_eth *eth = port->eth;
++
++	lockdep_assert_held(&eth->gdm_chn_mutex);
++
++	airoha_fe_wr(eth, REG_GDM_TXCHN_EN(port->id), enable ? 0xffffffff : 0);
++	airoha_fe_wr(eth, REG_GDM_RXCHN_EN(port->id), enable ? 0xffff : 0);
++}
++
++/* GDM4 keeps a frame on the MAC bus interface until the XFI MAC takes
++ * it. The PCS stops the MAC bus right after mac_link_down, so wait for
++ * the bus to go idle and release the TX channel first.
++ */
++static void airoha_mac_gdm4_release(struct airoha_gdm_dev *dev)
++{
++	struct airoha_eth *eth = dev->eth;
++	u32 val;
++	int err;
++
++	lockdep_assert_held(&eth->gdm_chn_mutex);
++
++	err = read_poll_timeout(airoha_fe_rr, val,
++				!(val & (MBI_TX_BUSY_MASK | MBI_RX_BUSY_MASK)),
++				USEC_PER_MSEC, 100 * USEC_PER_MSEC, false,
++				eth, REG_GDM_CHN_RLS(AIROHA_GDM4_IDX));
++	if (err)
++		netdev_warn(dev->dev, "GDM4 MAC bus busy at link down: %08x\n",
++			    val);
++
++	airoha_fe_rmw(eth, REG_GDM_CHN_RLS(AIROHA_GDM4_IDX),
++		      TX_CHN_RLS_ID_MASK | TX_CHN_RLS_EN_MASK,
++		      TX_CHN_RLS_EN_MASK);
++	err = read_poll_timeout(airoha_fe_rr, val, val & TX_CHN_RLS_DONE_MASK,
++				USEC_PER_MSEC, 100 * USEC_PER_MSEC, false,
++				eth, REG_GDM_CHN_RLS(AIROHA_GDM4_IDX));
++	airoha_fe_clear(eth, REG_GDM_CHN_RLS(AIROHA_GDM4_IDX),
++			TX_CHN_RLS_EN_MASK);
++	if (err)
++		netdev_warn(dev->dev, "GDM4 TX channel release failed: %d\n",
++			    err);
++}
++
++static void airoha_mac_link_up(struct phylink_config *config, struct phy_device *phy,
++			       unsigned int mode, phy_interface_t interface,
++			       int speed, int duplex, bool tx_pause, bool rx_pause)
++{
++	struct airoha_gdm_dev *dev = container_of(config, struct airoha_gdm_dev,
++						  phylink_config);
++	struct airoha_eth *eth = dev->eth;
++
++	if (dev->port->id == AIROHA_GDM4_IDX)
++		airoha_mac_gdm4_set_frag(dev, speed);
++
++	/* The PCS started the MAC bus in pcs_link_up, so the GDM can feed it. */
++	mutex_lock(&eth->gdm_chn_mutex);
++	airoha_gdm_set_chn_enable(dev->port, true);
++	mutex_unlock(&eth->gdm_chn_mutex);
++}
++
+ static void airoha_mac_link_down(struct phylink_config *config, unsigned int mode,
+ 				 phy_interface_t interface)
+ {
++	struct airoha_gdm_dev *dev = container_of(config, struct airoha_gdm_dev,
++						  phylink_config);
++	struct airoha_eth *eth = dev->eth;
++
++	/* With the GDM channels off, nothing reaches the MAC bus before
++	 * pcs_link_down stops it.
++	 */
++	mutex_lock(&eth->gdm_chn_mutex);
++	airoha_gdm_set_chn_enable(dev->port, false);
++	if (dev->port->id == AIROHA_GDM4_IDX)
++		airoha_mac_gdm4_release(dev);
++	mutex_unlock(&eth->gdm_chn_mutex);
+ }
+ 
+ static const struct phylink_mac_ops airoha_phylink_ops = {
+@@ -4218,7 +4282,20 @@ static int airoha_alloc_gdm_device(struc
+ 	dev->nbq = nbq;
+ 	port->devs[index] = dev;
+ 
+-	return airoha_setup_phylink(netdev);
++	err = airoha_setup_phylink(netdev);
++	if (err)
++		return err;
++
++	/* The GDM channels of an external-PHY port open at mac_link_up, so
++	 * no frame reaches the MAC bus while the PCS brings the port up.
++	 */
++	if (airoha_is_phy_external(port)) {
++		mutex_lock(&eth->gdm_chn_mutex);
++		airoha_gdm_set_chn_enable(port, false);
++		mutex_unlock(&eth->gdm_chn_mutex);
++	}
++
++	return 0;
+ }
+ 
+ static int airoha_alloc_gdm_port(struct airoha_eth *eth,
+@@ -4422,6 +4499,7 @@ static int airoha_probe(struct platform_
+ 	strscpy(eth->napi_dev->name, "qdma_eth", sizeof(eth->napi_dev->name));
+ 	platform_set_drvdata(pdev, eth);
+ 
++	mutex_init(&eth->gdm_chn_mutex);
+ 	memset(&eth->extra_ops, 0, sizeof(eth->extra_ops));
+ 	err = arht_extra_probe(eth);
+ 	if (err)
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -845,6 +845,11 @@ struct airoha_eth {
+ 	struct airoha_qdma qdma[AIROHA_MAX_NUM_QDMA];
+ 	struct airoha_gdm_port *ports[AIROHA_MAX_NUM_GDM_PORTS];
+ 
++	/* The MAC ops of every device of a GDM port write its channel
++	 * enables and, on GDM4, its TX channel release.
++	 */
++	struct mutex gdm_chn_mutex;
++
+ 	struct dentry *debugfs_dir;
+ 	struct qdma_init qdma_init;
+ 	bool work_started;
+--- a/drivers/net/ethernet/airoha/airoha_regs.h
++++ b/drivers/net/ethernet/airoha/airoha_regs.h
+@@ -169,8 +169,13 @@
+ #define LPBK_EN_MASK			BIT(0)
+ 
+ #define REG_GDM_CHN_RLS(_n)		(GDM_BASE(_n) + 0x20)
++#define MBI_RX_BUSY_MASK		BIT(27)
+ #define MBI_RX_AGE_SEL_MASK		GENMASK(26, 25)
++#define MBI_TX_BUSY_MASK		BIT(19)
+ #define MBI_TX_AGE_SEL_MASK		GENMASK(18, 17)
++#define TX_CHN_RLS_ID_MASK		GENMASK(8, 4)
++#define TX_CHN_RLS_DONE_MASK		BIT(1)
++#define TX_CHN_RLS_EN_MASK		BIT(0)
+ 
+ #define REG_GDM_TXCHN_EN(_n)		(GDM_BASE(_n) + 0x24)
+ #define REG_GDM_RXCHN_EN(_n)		(GDM_BASE(_n) + 0x28)

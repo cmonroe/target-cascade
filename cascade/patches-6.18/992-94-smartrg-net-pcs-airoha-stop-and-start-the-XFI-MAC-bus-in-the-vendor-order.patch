@@ -1,0 +1,99 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 22 Oct 2026 05:06:23 -0700
+Subject: [PATCH] net: pcs: airoha: stop and start the XFI MAC bus in the vendor order
+
+The PCS stops the XFI MAC bus by setting the four STOP bits in one
+write, and starts it the same way. The vendor driver stops the RX side
+first and then the TX MAC bus side. It stops the TX PCS side 1 ms
+later, so that a frame in flight drains before the bus closes. It
+starts the RX MAC bus side first and the other three sides 1 ms later.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/pcs/airoha/pcs-airoha-common.c |   54 ++++++++++++-------
+ 1 file changed, 36 insertions(+), 18 deletions(-)
+
+--- a/drivers/net/pcs/airoha/pcs-airoha-common.c
++++ b/drivers/net/pcs/airoha/pcs-airoha-common.c
+@@ -738,6 +738,39 @@ static void airoha_pcs_an_restart(struct
+ 	}
+ }
+ 
++/* Vendor order: the TX PCS side stops last, 1 ms after the other
++ * sides, so that a frame in flight drains before the bus closes.
++ */
++static void airoha_pcs_mac_bus_stop(struct airoha_pcs_maps *maps)
++{
++	regmap_set_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_GIB_CFG,
++			AIROHA_PCS_XFI_RXMPI_STOP);
++	regmap_set_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_GIB_CFG,
++			AIROHA_PCS_XFI_RXMBI_STOP);
++	regmap_set_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_GIB_CFG,
++			AIROHA_PCS_XFI_TXMBI_STOP);
++
++	usleep_range(1000, 2000);
++
++	regmap_set_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_GIB_CFG,
++			AIROHA_PCS_XFI_TXMPI_STOP);
++}
++
++static void airoha_pcs_mac_bus_start(struct airoha_pcs_maps *maps)
++{
++	regmap_clear_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_GIB_CFG,
++			  AIROHA_PCS_XFI_RXMBI_STOP);
++
++	usleep_range(1000, 2000);
++
++	regmap_clear_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_GIB_CFG,
++			  AIROHA_PCS_XFI_RXMPI_STOP);
++	regmap_clear_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_GIB_CFG,
++			  AIROHA_PCS_XFI_TXMPI_STOP);
++	regmap_clear_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_GIB_CFG,
++			  AIROHA_PCS_XFI_TXMBI_STOP);
++}
++
+ static void airoha_pcs_link_up(struct phylink_pcs *pcs, unsigned int neg_mode,
+ 			       phy_interface_t interface, int speed, int duplex)
+ {
+@@ -888,12 +921,7 @@ static void airoha_pcs_link_up(struct ph
+ 	if (data->link_up)
+ 		data->link_up(priv, port->index);
+ 
+-	/* BPI BMI enable */
+-	regmap_clear_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_GIB_CFG,
+-			  AIROHA_PCS_XFI_RXMPI_STOP |
+-			  AIROHA_PCS_XFI_RXMBI_STOP |
+-			  AIROHA_PCS_XFI_TXMPI_STOP |
+-			  AIROHA_PCS_XFI_TXMBI_STOP);
++	airoha_pcs_mac_bus_start(maps);
+ }
+ 
+ static void airoha_pcs_link_down(struct phylink_pcs *pcs)
+@@ -904,12 +932,7 @@ static void airoha_pcs_link_down(struct
+ 
+ 	maps = &priv->maps[port->index];
+ 
+-	/* MPI MBI disable */
+-	regmap_set_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_GIB_CFG,
+-			AIROHA_PCS_XFI_RXMPI_STOP |
+-			AIROHA_PCS_XFI_RXMBI_STOP |
+-			AIROHA_PCS_XFI_TXMPI_STOP |
+-			AIROHA_PCS_XFI_TXMBI_STOP);
++	airoha_pcs_mac_bus_stop(maps);
+ }
+ 
+ static void airoha_pcs_pre_config(struct phylink_pcs *pcs,
+@@ -924,12 +947,7 @@ static void airoha_pcs_pre_config(struct
+ 	/* Select HSGMII or USXGMII in SCU regs */
+ 	airoha_pcs_setup_scu(priv, port->index, interface);
+ 
+-	/* MPI MBI disable */
+-	regmap_set_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_GIB_CFG,
+-			AIROHA_PCS_XFI_RXMPI_STOP |
+-			AIROHA_PCS_XFI_RXMBI_STOP |
+-			AIROHA_PCS_XFI_TXMPI_STOP |
+-			AIROHA_PCS_XFI_TXMBI_STOP);
++	airoha_pcs_mac_bus_stop(maps);
+ 
+ 	/* Write 1 to trigger reset and clear */
+ 	regmap_clear_bits(maps->pcs_mac, AIROHA_PCS_XFI_MAC_XFI_LOGIC_RST,
