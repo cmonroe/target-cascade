@@ -11,7 +11,7 @@ Signed-off-by: Hoang Viet Pham <hoang.pham@adtran.com>
 
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -1487,7 +1487,7 @@ static int airoha_ppe_wait_for_npu_init(
+@@ -1492,7 +1492,7 @@ static int airoha_ppe_wait_for_npu_init(
  	return err;
  }
  
@@ -20,7 +20,7 @@ Signed-off-by: Hoang Viet Pham <hoang.pham@adtran.com>
  {
  	struct airoha_npu *npu = airoha_ppe_npu_get(eth);
  	struct airoha_ppe *ppe = eth->ppe;
-@@ -1526,6 +1526,7 @@ error_npu_put:
+@@ -1531,6 +1531,7 @@ error_npu_put:
  
  	return err;
  }

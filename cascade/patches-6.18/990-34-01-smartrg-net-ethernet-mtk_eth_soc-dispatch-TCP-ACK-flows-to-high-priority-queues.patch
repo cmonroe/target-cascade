@@ -114,7 +114,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include <net/dsa.h>
  #include <linux/dsa/8021q.h>
  #include "mtk_eth_soc.h"
-@@ -215,10 +217,98 @@ mtk_flow_get_dsa_port(struct net_device
+@@ -220,10 +222,98 @@ mtk_flow_get_dsa_port(struct net_device
  #endif
  }
  
@@ -215,7 +215,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	struct mtk_wdma_info info = {};
  	struct mtk_mac *mac;
-@@ -273,6 +363,16 @@ mtk_flow_set_output_device(struct mtk_et
+@@ -278,6 +368,16 @@ mtk_flow_set_output_device(struct mtk_et
  	} else {
  		queue = pse_port - 1;
  	}
@@ -232,7 +232,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mtk_foe_entry_set_queue(eth, foe, queue);
  
  out:
-@@ -543,8 +643,9 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -548,8 +648,9 @@ mtk_flow_offload_replace(struct mtk_eth
  		kfree(stale);
  	}
  
@@ -256,7 +256,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u32 classid;
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -889,11 +889,13 @@ static int nf_flow_offload_alloc(const s
+@@ -890,11 +890,13 @@ static int nf_flow_offload_alloc(const s
  }
  
  static void nf_flow_offload_init(struct flow_cls_offload *cls_flow,
@@ -270,7 +270,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	cls_flow->common.protocol = proto;
  	cls_flow->common.prio = priority;
  	cls_flow->common.extack = extack;
-@@ -915,7 +917,7 @@ static int nf_flow_offload_tuple(struct
+@@ -916,7 +918,7 @@ static int nf_flow_offload_tuple(struct
  	__be16 proto = ETH_P_ALL;
  	int err, i = 0;
  

@@ -26,11 +26,9 @@ Fixes: a2317231df4b ("net: pse-pd: Add Si3474 PSE controller driver")
  drivers/net/pse-pd/si3474.c | 14 ++++++++++++--
  1 file changed, 12 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/net/pse-pd/si3474.c b/drivers/net/pse-pd/si3474.c
-index 99e96f6bdefc..2f18714c95f1 100644
 --- a/drivers/net/pse-pd/si3474.c
 +++ b/drivers/net/pse-pd/si3474.c
-@@ -250,9 +250,9 @@ static int si3474_get_of_channels(struct si3474_priv *priv)
+@@ -292,9 +292,9 @@ static int si3474_get_of_channels(struct
  					"Failed to read channel reg property\n");
  				return ret;
  			}
@@ -42,7 +40,7 @@ index 99e96f6bdefc..2f18714c95f1 100644
  				return -EINVAL;
  			}
  
-@@ -267,6 +267,16 @@ static int si3474_get_of_channels(struct si3474_priv *priv)
+@@ -309,6 +309,16 @@ static int si3474_get_of_channels(struct
  				pi->np);
  			return -EINVAL;
  		}
@@ -59,6 +57,3 @@ index 99e96f6bdefc..2f18714c95f1 100644
  	}
  
  	return 0;
--- 
-2.55.0
-

@@ -12,7 +12,7 @@ Signed-off-by: Hoang Viet Pham <hoang.pham@adtran.com>
 
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -1291,7 +1291,7 @@ static int airoha_qdma_tx_napi_poll(stru
+@@ -1290,7 +1290,7 @@ static int airoha_qdma_tx_napi_poll(stru
  		WRITE_ONCE(desc->msg1, 0);
  		q->queued--;
  
@@ -21,7 +21,7 @@ Signed-off-by: Hoang Viet Pham <hoang.pham@adtran.com>
  			struct airoha_gdm_dev *dev = netdev_priv(skb->dev);
  			u16 qidx = skb_get_queue_mapping(skb);
  			struct netdev_queue *txq;
-@@ -1301,9 +1301,8 @@ static int airoha_qdma_tx_napi_poll(stru
+@@ -1300,9 +1300,8 @@ static int airoha_qdma_tx_napi_poll(stru
  			spin_lock(&dev->txq_lock[qidx]);
  			netdev_tx_completed_queue(txq, 1, skb->len);
  			spin_unlock(&dev->txq_lock[qidx]);
@@ -32,7 +32,7 @@ Signed-off-by: Hoang Viet Pham <hoang.pham@adtran.com>
  
  		if (q->txq_stopped && q->ndesc - q->queued >= q->free_thr) {
  			/* Since multiple net_device TX queues can share the
-@@ -1472,14 +1471,14 @@ static void airoha_qdma_tx_cleanup(struc
+@@ -1471,14 +1470,14 @@ static void airoha_qdma_tx_cleanup(struc
  			WRITE_ONCE(desc->msg1, 0);
  			WRITE_ONCE(desc->msg2, 0);
  

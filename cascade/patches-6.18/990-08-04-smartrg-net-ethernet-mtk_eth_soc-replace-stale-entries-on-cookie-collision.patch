@@ -19,7 +19,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
-@@ -310,6 +310,7 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -315,6 +315,7 @@ mtk_flow_offload_replace(struct mtk_eth
  	struct mtk_flow_data data = {};
  	struct mtk_foe_entry foe;
  	struct mtk_flow_entry *entry;
@@ -27,7 +27,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int offload_type = 0;
  	int wed_index = -1;
  	u16 addr_type = 0;
-@@ -317,9 +318,8 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -322,9 +323,8 @@ mtk_flow_offload_replace(struct mtk_eth
  	int err = 0;
  	int i;
  
@@ -39,7 +39,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_META)) {
  		struct flow_match_meta match;
-@@ -520,6 +520,29 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -525,6 +525,29 @@ mtk_flow_offload_replace(struct mtk_eth
  			return err;
  	}
  

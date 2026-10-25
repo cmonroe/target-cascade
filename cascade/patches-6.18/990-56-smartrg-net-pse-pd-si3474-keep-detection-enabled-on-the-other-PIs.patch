@@ -30,11 +30,9 @@ Fixes: a2317231df4b ("net: pse-pd: Add Si3474 PSE controller driver")
  drivers/net/pse-pd/si3474.c | 9 +++++++--
  1 file changed, 7 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/net/pse-pd/si3474.c b/drivers/net/pse-pd/si3474.c
-index 1845b9c51cf7..99e96f6bdefc 100644
 --- a/drivers/net/pse-pd/si3474.c
 +++ b/drivers/net/pse-pd/si3474.c
-@@ -312,8 +312,13 @@ static int si3474_pi_enable(struct pse_controller_dev *pcdev, int id)
+@@ -356,8 +356,13 @@ static int si3474_pi_enable(struct pse_c
  	/* DETECT_CLASS_ENABLE must be set when using AUTO mode,
  	 * otherwise PI does not power up - datasheet section 2.10.2
  	 */
@@ -50,6 +48,3 @@ index 1845b9c51cf7..99e96f6bdefc 100644
  
  	ret = i2c_smbus_write_byte_data(client, DETECT_CLASS_ENABLE_REG, val);
  	if (ret)
--- 
-2.55.0
-

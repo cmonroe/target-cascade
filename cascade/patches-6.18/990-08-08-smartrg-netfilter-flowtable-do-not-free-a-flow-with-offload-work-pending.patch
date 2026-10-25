@@ -23,7 +23,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/net/netfilter/nf_flow_table_core.c
 +++ b/net/netfilter/nf_flow_table_core.c
-@@ -652,7 +652,8 @@ static void nf_flow_offload_gc_step(stru
+@@ -692,7 +692,8 @@ static void nf_flow_offload_gc_step(stru
  		if (test_bit(NF_FLOW_HW, &flow->flags)) {
  			if (!test_bit(NF_FLOW_HW_DYING, &flow->flags))
  				nf_flow_offload_del(flow_table, flow);
@@ -33,7 +33,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				flow_offload_del(flow_table, flow);
  		} else {
  			flow_offload_del(flow_table, flow);
-@@ -661,7 +662,8 @@ static void nf_flow_offload_gc_step(stru
+@@ -701,7 +702,8 @@ static void nf_flow_offload_gc_step(stru
  		   test_bit(NF_FLOW_HW, &flow->flags) &&
  		   !test_bit(NF_FLOW_HW_DYING, &flow->flags)) {
  		nf_flow_offload_del(flow_table, flow);

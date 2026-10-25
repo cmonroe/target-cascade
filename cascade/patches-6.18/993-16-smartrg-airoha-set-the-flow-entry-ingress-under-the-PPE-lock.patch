@@ -21,7 +21,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/airoha/arht_dp_api.c
 +++ b/drivers/net/ethernet/airoha/arht_dp_api.c
-@@ -1388,12 +1388,11 @@ static void airoha_get_entry_bind(u32 ms
+@@ -1390,12 +1390,11 @@ static void airoha_get_entry_bind(u32 ms
  
  	AIROHA_LOG(AIROHA_DEBUG_LEVEL_INFO, "CPU_REASON: %u\n", reason);
  	if (reason == PPE_CPU_REASON_HIT_UNBIND_RATE_REACHED){

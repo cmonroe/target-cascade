@@ -82,7 +82,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	for (i = 0; i < eth->soc->num_ppe; i++) {
  		airoha_fe_wr(eth, REG_PPE_TB_BASE(i),
-@@ -659,8 +656,122 @@ static void airoha_ppe_foe_flow_stats_re
+@@ -664,8 +661,122 @@ static void airoha_ppe_foe_flow_stats_re
  		airoha_ppe_foe_flow_stat_entry_reset(ppe, npu, i);
  }
  
@@ -206,7 +206,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  					     struct airoha_foe_entry *hwe,
  					     u32 hash)
  {
-@@ -698,8 +809,6 @@ static void airoha_ppe_foe_flow_stats_up
+@@ -703,8 +814,6 @@ static void airoha_ppe_foe_flow_stats_up
  	if (pse_port == FE_PSE_PORT_CDM4)
  		return;
  
@@ -215,7 +215,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	val = FIELD_GET(AIROHA_FOE_CHANNEL | AIROHA_FOE_QID, *data);
  	*data = (*data & ~AIROHA_FOE_ACTDP) |
  		FIELD_PREP(AIROHA_FOE_ACTDP, val);
-@@ -830,7 +939,7 @@ int airoha_ppe_foe_commit_entry(struct a
+@@ -835,7 +944,7 @@ int airoha_ppe_foe_commit_entry(struct a
  	}
  
  	if (!rx_wlan)
@@ -224,7 +224,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (hash < sram_num_entries)
  		err = airoha_ppe_foe_commit_sram_entry(ppe, hash);
-@@ -998,6 +1107,8 @@ static void airoha_ppe_foe_insert_entry(
+@@ -1003,6 +1112,8 @@ static void airoha_ppe_foe_insert_entry(
  		    ppe->eth->extra_ops.tx_modified(e, hash))
  			goto unlock;
  
@@ -233,7 +233,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan);
  		commit_done = true;
  		e->hash = hash;
-@@ -1133,7 +1244,7 @@ static void airoha_ppe_foe_flow_entry_up
+@@ -1138,7 +1249,7 @@ static void airoha_ppe_foe_flow_entry_up
  
  	memcpy(&hwe, hwe_p, sizeof(*hwe_p));
  	if (!airoha_ppe_foe_compare_entry(e, &hwe)) {
@@ -242,7 +242,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		goto unlock;
  	}
  
-@@ -1433,15 +1544,40 @@ static int airoha_ppe_flow_offload_stats
+@@ -1438,15 +1549,40 @@ static int airoha_ppe_flow_offload_stats
  	idle = airoha_ppe_entry_idle_time(eth->ppe, e);
  	f->stats.lastused = jiffies - idle * HZ;
  
@@ -289,7 +289,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  }
  
-@@ -1537,8 +1673,12 @@ int airoha_ppe_offload_setup(struct airo
+@@ -1542,8 +1678,12 @@ int airoha_ppe_offload_setup(struct airo
  	if (ppe_num_stats_entries > 0) {
  		err = npu->ops.ppe_init_stats(npu, ppe->foe_stats_dma,
  					      ppe_num_stats_entries);
@@ -304,7 +304,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	airoha_ppe_hw_init(ppe);
-@@ -1702,6 +1842,8 @@ int airoha_ppe_init(struct airoha_eth *e
+@@ -1707,6 +1847,8 @@ int airoha_ppe_init(struct airoha_eth *e
  	ppe->dev.ops.check_tx_skb = arht_ppe_check_tx_skb;
  	ppe->dev.priv = ppe;
  	ppe->eth = eth;

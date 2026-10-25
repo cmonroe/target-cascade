@@ -10,7 +10,7 @@ Signed-off-by: rakesh chanda <rakesh.chanda@adtran.com>
 
 --- a/drivers/net/ethernet/airoha/arht_dp_api.c
 +++ b/drivers/net/ethernet/airoha/arht_dp_api.c
-@@ -1370,9 +1370,6 @@ static void airoha_get_entry_bind(u32 ms
+@@ -1372,9 +1372,6 @@ static void airoha_get_entry_bind(u32 ms
  				flow_e->ingress_dev_idx = ETH2;
  		}
  		airoha_ppe_check_skb(&eth->ppe->dev, q->skb, hash, reason, false);

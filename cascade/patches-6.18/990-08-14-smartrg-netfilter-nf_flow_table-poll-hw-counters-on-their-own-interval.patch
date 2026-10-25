@@ -31,7 +31,7 @@ gc pass.
 
 --- a/include/net/netfilter/nf_flow_table.h
 +++ b/include/net/netfilter/nf_flow_table.h
-@@ -197,6 +197,7 @@ struct flow_offload {
+@@ -200,6 +200,7 @@ struct flow_offload {
  	unsigned long				flags;
  	u16					type;
  	u32					timeout;
@@ -41,7 +41,7 @@ gc pass.
  
 --- a/net/netfilter/nf_flow_table_core.c
 +++ b/net/netfilter/nf_flow_table_core.c
-@@ -387,6 +387,7 @@ int flow_offload_add(struct nf_flowtable
+@@ -391,6 +391,7 @@ int flow_offload_add(struct nf_flowtable
  	int err;
  
  	flow->timeout = nf_flowtable_time_stamp + flow_offload_get_timeout(flow);

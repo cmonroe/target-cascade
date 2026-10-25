@@ -31,7 +31,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -368,9 +368,13 @@ static int airoha_ppe_foe_entry_prepare(
+@@ -373,9 +373,13 @@ static int airoha_ppe_foe_entry_prepare(
  
  		if (!airoha_ppe_get_wdma_info(netdev, data->eth.h_dest,
  					      &info)) {
@@ -46,7 +46,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			qdata |= FIELD_PREP(AIROHA_FOE_ACTDP, info.bss);
  			wlan_etype = FIELD_PREP(AIROHA_FOE_MAC_WDMA_BAND,
  						info.idx) |
-@@ -956,6 +960,9 @@ static void airoha_ppe_foe_insert_entry(
+@@ -961,6 +965,9 @@ static void airoha_ppe_foe_insert_entry(
  		if (!airoha_ppe_foe_compare_entry(e, hwe))
  			continue;
  
@@ -56,7 +56,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		/* SmartRG tx_modified gate: only commit once the TX path has
  		 * populated the egress-side fields for this flow direction.
  		 */
-@@ -1546,12 +1553,21 @@ int airoha_ppe_setup_tc_block_cb(struct
+@@ -1551,12 +1558,21 @@ int airoha_ppe_setup_tc_block_cb(struct
  }
  
  void airoha_ppe_check_skb(struct airoha_ppe_dev *dev, struct sk_buff *skb,
@@ -79,7 +79,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (hash > ppe_hash_mask)
  		return;
  
-@@ -1654,6 +1670,7 @@ int airoha_ppe_init(struct airoha_eth *e
+@@ -1659,6 +1675,7 @@ int airoha_ppe_init(struct airoha_eth *e
  
  	ppe->dev.ops.setup_tc_block_cb = airoha_ppe_setup_tc_block_cb;
  	ppe->dev.ops.check_skb = airoha_ppe_check_skb;
@@ -212,7 +212,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		break;
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -992,7 +992,7 @@ static int airoha_qdma_rx_process(struct
+@@ -991,7 +991,7 @@ static int airoha_qdma_rx_process(struct
  			reason = FIELD_GET(AIROHA_RXD4_PPE_CPU_REASON, msg1);
  			if (reason == PPE_CPU_REASON_HIT_UNBIND_RATE_REACHED)
  				airoha_ppe_check_skb(&eth->ppe->dev, q->skb, hash,

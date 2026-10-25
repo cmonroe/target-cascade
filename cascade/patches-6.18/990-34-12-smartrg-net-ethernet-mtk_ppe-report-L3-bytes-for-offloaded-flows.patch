@@ -39,7 +39,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include <linux/rhashtable.h>
  #include <linux/ip.h>
  #include <linux/ipv6.h>
-@@ -417,6 +419,56 @@ mtk_flow_is_valid_idev(const struct mtk_
+@@ -422,6 +424,56 @@ mtk_flow_is_valid_idev(const struct mtk_
  	return false;
  }
  
@@ -96,7 +96,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int
  mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
  			 int ppe_index)
-@@ -428,6 +480,7 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -433,6 +485,7 @@ mtk_flow_offload_replace(struct mtk_eth
  	struct mtk_foe_entry foe;
  	struct mtk_flow_entry *entry;
  	struct mtk_flow_entry *stale;
@@ -104,7 +104,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int offload_type = 0;
  	int wed_index = -1;
  	u16 addr_type = 0;
-@@ -440,29 +493,35 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -445,29 +498,35 @@ mtk_flow_offload_replace(struct mtk_eth
  
  	if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_META)) {
  		struct flow_match_meta match;
@@ -159,7 +159,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		}
  	} else {
  		return -EOPNOTSUPP;
-@@ -686,6 +745,8 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -691,6 +750,8 @@ mtk_flow_offload_replace(struct mtk_eth
  	memcpy(&entry->data, &foe, sizeof(entry->data));
  	entry->wed_index = wed_index;
  	entry->ppe_index = ppe_index;
@@ -168,7 +168,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	err = mtk_foe_entry_commit(eth->ppe[entry->ppe_index], entry);
  	if (err < 0)
-@@ -742,8 +803,10 @@ mtk_flow_offload_stats(struct mtk_eth *e
+@@ -747,8 +808,10 @@ mtk_flow_offload_stats(struct mtk_eth *e
  	packets = entry->packets;
  	bytes = entry->bytes;
  	mtk_foe_entry_get_stats(eth->ppe[entry->ppe_index], entry, &idle);
