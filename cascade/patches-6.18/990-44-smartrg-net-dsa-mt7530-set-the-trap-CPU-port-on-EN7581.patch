@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Koral Ilgun <koral.ilgun@smartrg.com>
+Date: Mon, 26 Oct 2026 10:30:00 -0700
+Subject: [PATCH] net: dsa: mt7530: set the trap CPU port on EN7581
+
+The EN7581 switch takes the destination of a frame trapped with
+TO_CPU_FW_CPU_ONLY from the CPU_EN and CPU_PORT fields of MT753X_MFC,
+as the MT7530 and the EN7528 do. The driver sets MT7531_CPU_PMAP in
+MT7531_CFC for it instead, and leaves MT753X_MFC bits 7:0 at zero. So
+each trapped BPDU and PAE frame gets no destination port: the switch
+counts it in RxFiltering, and STP on the switch ports never receives a
+BPDU.
+
+Set the trap CPU port in MT753X_MFC on EN7581 too.
+
+Fixes: 2b0229f67932 ("net: dsa: mt7530: Add EN7581 support")
+---
+ drivers/net/dsa/mt7530.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+--- a/drivers/net/dsa/mt7530.c
++++ b/drivers/net/dsa/mt7530.c
+@@ -3493,10 +3493,11 @@
+ 
+ 	/* Set the CPU port to trap frames to for MT7530. Trapped frames will be
+ 	 * forwarded to the numerically smallest CPU port whose conduit
+-	 * interface is up.
++	 * interface is up. The EN7581 switch also takes the trap CPU port from
++	 * this field and ignores the CPU port bitmap of MT7531_CFC.
+ 	 */
+ 	if (priv->id != ID_MT7530 && priv->id != ID_MT7621 &&
+-	    priv->id != ID_EN7528)
++	    priv->id != ID_EN7528 && priv->id != ID_EN7581)
+ 		return;
+ 
+ 	mask = BIT(cpu_dp->index);
