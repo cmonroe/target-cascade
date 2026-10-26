@@ -228,3 +228,21 @@ On an AN7583 unit, put two switch ports in a VLAN-aware bridge with STP. Read
 fault shows, add `ID_AN7583` to the list in patch 990-44, and test again,
 also with a cable between two ports. The `airoha` target of OpenWrt needs the
 patch in its own patch directory too.
+
+## The MxL862xx STP fixes are not checked on Mount Shasta
+
+**Status:** Open question, no unit. Recorded on 2026-10-26 after the work on
+SDG-10261.
+
+Patches 990-50-04 and 990-50-05 were tested on the SDG-9000, which uses the
+`mxl862xx-8021q` tagger. The Mount Shasta 9000A (MxL86289I) and 9000B
+(MxL86249I) use the same driver. No work area has a device tree for them, so
+their tagger is not known, and the lab has no unit.
+
+### Direction
+
+Read the tagger in the device tree when it exists. With `mxl862xx-8021q`, both
+patches apply. With the special tag tagger, 990-50-04 applies, and the delay
+of BPDUs from the host in that mode is not tested. Then repeat the tests of
+SDG-10261: the first BPDU at a peer after link up, and `received tcn bpdu` on
+the unit.
