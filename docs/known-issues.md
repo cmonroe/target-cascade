@@ -121,14 +121,29 @@ Not known. `mtk_common_reg_write()` in patch 990-41 returns `-EFAULT` only when
 `sscanf()` finds no command or an unknown command, and neither applies to
 these writes. The unit has no `strace`, so the system call was not traced.
 
+The debugfs proxy (`FULL_PROXY_FUNC()` in `fs/debugfs/file.c`) passes on the
+return value of the handler and does not make `-EFAULT` itself. So the error
+comes from the handler.
+
+One path in the handler explains the symptom; it is not confirmed on a unit.
+If the shell issues a second `write()` on the same open file, `*ppos` is no
+longer 0. `simple_write_to_buffer()` then copies the data at that offset, so
+`regbuf[0]` stays NUL, `sscanf()` finds no command, and the handler returns
+`-EFAULT`. The first `write()` already did the work. The handler also ignores
+the return value of `simple_write_to_buffer()`.
+
 ### Why it is left alone
 
-The only shipped user, `stealth_control` in bsp-scripts, calls
-`/usr/srg/scripts/mtkreg` and ignores its exit status. So the fault adds an
-error line on stderr and nothing else.
+`stealth_control` in bsp-scripts calls `/usr/srg/scripts/mtkreg` and ignores
+its exit status. So for that user, the fault adds an error line on stderr and
+nothing else.
+
+`mtkstats.sh` in `files.polecat` of bsp-scripts writes `mib_work_delay <n>` to
+the same file. The 6.18 handler knows only `regrd` and `regwr`, so that write
+always fails and has no effect. That is a separate fault of the script.
 
 ### Direction
 
-Trace the `write()` call with `strace` on a unit, or add a `pr_debug()` to each
-return of `mtk_common_reg_write()`. Find out whether the handler or the
-debugfs proxy returns `-EFAULT`.
+Trace the `write()` calls with `strace` on a unit, and count them for one
+`echo`. If the shell writes twice, make the handler parse from offset 0 of the
+current write, or reject a write with `*ppos` other than 0.

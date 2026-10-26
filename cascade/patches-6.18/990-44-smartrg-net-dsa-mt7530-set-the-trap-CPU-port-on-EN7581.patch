@@ -11,6 +11,12 @@ each trapped BPDU and PAE frame gets no destination port: the switch
 counts it in RxFiltering, and STP on the switch ports never receives a
 BPDU.
 
+The driver treats the EN7581 as MT7531-based, where MT753X_MFC bits
+7:0 hold QRY_FFP. The vendor SDK of the EN7581 writes 0x404040e0 to
+MT753X_MFC, which is CPU_EN with CPU port 6 in the same bits. With
+these fields set, the switch delivers trapped BPDUs to the CPU port
+and no longer counts them in RxFiltering.
+
 Set the trap CPU port in MT753X_MFC on EN7581 too.
 
 Fixes: 2b0229f67932 ("net: dsa: mt7530: Add EN7581 support")
