@@ -101,3 +101,34 @@ active flow, the same overwrite tore a flow down three times in 135 s.
 Compare the two timeouts as u32 with wrap (`(s32)(new - old) > 0`), and take
 `lastused` only from a direction that reported packets in the read. Mainline
 has the same code, so the change can go to netfilter-devel.
+
+## A write to the mtkreg debugfs file reports Bad address
+
+**Status:** Known, minor. Found on 2026-10-26 during the work on SDG-10260, on
+an SDG-8716v with image 26.11.0.101 r37706+1, kernel 6.18.55.
+
+### Symptom
+
+Each write of `regrd <reg>` or `regwr <reg> <val>` to
+`/sys/kernel/debug/mtkreg/regrdwr` fails in the shell with `write error: Bad
+address`, and the command exits with status 1. The write still takes effect:
+a `regrd` selects the register for the next read, and a `regwr` changes the
+register. Read-backs confirmed both.
+
+### Root cause
+
+Not known. `mtk_common_reg_write()` in patch 990-41 returns `-EFAULT` only when
+`sscanf()` finds no command or an unknown command, and neither applies to
+these writes. The unit has no `strace`, so the system call was not traced.
+
+### Why it is left alone
+
+The only shipped user, `stealth_control` in bsp-scripts, calls
+`/usr/srg/scripts/mtkreg` and ignores its exit status. So the fault adds an
+error line on stderr and nothing else.
+
+### Direction
+
+Trace the `write()` call with `strace` on a unit, or add a `pr_debug()` to each
+return of `mtk_common_reg_write()`. Find out whether the handler or the
+debugfs proxy returns `-EFAULT`.
