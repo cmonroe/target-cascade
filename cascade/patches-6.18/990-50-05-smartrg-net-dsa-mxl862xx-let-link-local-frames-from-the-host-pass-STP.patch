@@ -1,0 +1,110 @@
+From: Koral Ilgun <koral.ilgun@smartrg.com>
+Date: Mon, 26 Oct 2026 10:45:05 -0700
+Subject: [PATCH] net: dsa: mxl862xx: let link-local frames from the host pass STP
+
+In tag_8021q mode, frames from the host pass the bridge engine, and
+the switch applies the STP state of the egress port to them. The
+bridge sends BPDUs in the listening and learning states, which the
+driver maps to BLOCKING and LEARNING, so no BPDU leaves a port before
+it forwards. The peer then learns the topology only after both ends
+forward, and a second path to it can loop for that time.
+
+Mark link-local frames from the host as cross-state, as the receive
+trap does. The rule keeps the forwarding decision of the frame.
+Special tag mode, where the CPU port has one CTP per user port, runs
+without the rule, and a change to that mode at run time removes it.
+---
+--- a/drivers/net/dsa/mxl862xx/mxl862xx.c
++++ b/drivers/net/dsa/mxl862xx/mxl862xx.c
+@@ -745,6 +745,34 @@ static int mxl862xx_setup_link_local_tra
+ 	return mxl862xx_pce_rule_write(priv, &rule);
+ }
+ 
++/* In tag_8021q mode, frames from the host pass the bridge engine, so
++ * the STP state of the egress port applies to them. The bridge sends
++ * BPDUs in the listening and learning states, which the switch maps
++ * to BLOCKING and LEARNING; without this rule the peer receives no
++ * BPDU until the port forwards. Cross-state leaves the forwarding
++ * decision of the frame as it is.
++ */
++static int mxl862xx_setup_link_local_xmit(struct dsa_switch *ds, int cpu,
++					  bool enable)
++{
++	struct mxl862xx_priv *priv = ds->priv;
++	struct mxl862xx_pce_rule rule = {};
++
++	rule.logicalportid = cpu;
++	rule.region = cpu_to_le32(MXL862XX_PCE_RULE_CTP);
++
++	rule.pattern.index = cpu_to_le16(MXL862XX_LINK_LOCAL_CTP_INDEX);
++	rule.pattern.enable = enable;
++	rule.pattern.mac_dst_enable = 1;
++	memcpy(rule.pattern.mac_dst, eth_reserved_addr_base, ETH_ALEN);
++	rule.pattern.mac_dst_mask = cpu_to_le16(0x0001);
++
++	rule.action.cross_state_action =
++		cpu_to_le32(MXL862XX_PCE_ACTION_CROSS_STATE_CROSS);
++
++	return mxl862xx_pce_rule_write(priv, &rule);
++}
++
+ /* Install PCE rules that trap IGMP and MLD frames to the CPU port for
+  * a single user port. PORTMAP_ALTERNATIVE overrides the bridge
+  * forwarding portmap to the CPU port. bFidEnable points the bridge
+@@ -3252,6 +3280,17 @@ static int mxl862xx_change_tag_protocol(
+ 			}
+ 		}
+ 		dsa_switch_for_each_cpu_port(dp, ds) {
++			/* Remove the rule of tag_8021q mode while the CPU
++			 * port still has the single CTP that holds it.
++			 */
++			if (ds->setup) {
++				ret = mxl862xx_setup_link_local_xmit(ds,
++								     dp->index,
++								     false);
++				if (ret)
++					goto err_restore;
++			}
++
+ 			ret = mxl862xx_configure_sp_tag_proto(ds, dp->index,
+ 							      true);
+ 			if (ret)
+@@ -3301,6 +3340,22 @@ static int mxl862xx_change_tag_protocol(
+ 			mxl862xx_teardown_tag_8021q(ds);
+ 			goto err_restore;
+ 		}
++
++		/* At boot, port_setup() assigns the CPU CTP again after
++		 * this call and installs the rule then.
++		 */
++		if (!ds->setup)
++			break;
++
++		dsa_switch_for_each_cpu_port(dp, ds) {
++			ret = mxl862xx_setup_link_local_xmit(ds, dp->index,
++							     true);
++			if (ret) {
++				dsa_tag_8021q_unregister(ds);
++				mxl862xx_teardown_tag_8021q(ds);
++				goto err_restore;
++			}
++		}
+ 		break;
+ 
+ 	default:
+@@ -3366,8 +3421,13 @@ static int mxl862xx_port_setup(struct ds
+ 	if (ret)
+ 		return ret;
+ 
+-	if (is_cpu_port)
+-		return mxl862xx_setup_cpu_bridge(ds, port);
++	if (is_cpu_port) {
++		ret = mxl862xx_setup_cpu_bridge(ds, port);
++		if (ret || priv->tag_proto != DSA_TAG_PROTO_MXL862_8021Q)
++			return ret;
++
++		return mxl862xx_setup_link_local_xmit(ds, port, true);
++	}
+ 
+ 	/* The FID and initial bridge port config were set up in setup()
+ 	 * before change_tag_protocol() runs. Reconfigure here now that

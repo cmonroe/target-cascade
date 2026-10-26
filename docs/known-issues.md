@@ -147,3 +147,65 @@ always fails and has no effect. That is a separate fault of the script.
 Trace the `write()` calls with `strace` on a unit, and count them for one
 `echo`. If the shell writes twice, make the handler parse from offset 0 of the
 current write, or reject a write with `*ppos` other than 0.
+
+## A failed runtime change to mxl862xx-8021q leaves port maps on freed bridge ports
+
+**Status:** Known, minor, not tested on a unit. Found on 2026-10-26 in a code
+review for SDG-10261, in the mxl862xx driver of the 6.18 kernel.
+
+### Root cause
+
+In `mxl862xx_change_tag_protocol()`, the `DSA_TAG_PROTO_MXL862_8021Q` branch
+first calls `mxl862xx_refresh_cpu_targets()`. That call points the bridge port
+map and the link-local trap of each user port at its virtual bridge port. If a
+later step fails, the branch calls `mxl862xx_teardown_tag_8021q()`, which frees
+the virtual bridge ports, and `err_restore` restores only `priv->tag_proto`.
+
+The DSA core then calls `change_tag_protocol()` again with the old protocol
+(`dsa_tree_change_tag_proto()` in `net/dsa/dsa.c`). The `DSA_TAG_PROTO_MXL862`
+branch skips `mxl862xx_refresh_cpu_targets()`, because `ds->tag_8021q_ctx` is
+already NULL. So the user ports keep port maps and traps that name freed
+bridge ports. The code of the driver comes from patch 760-09 in
+`target/linux/generic/pending-6.18` of internal-lede.
+
+### Why it is left alone
+
+Only a change of the tag protocol at run time reaches this path, and only when
+the change fails. At boot, a failure fails the probe.
+
+### Direction
+
+Call `mxl862xx_refresh_cpu_targets()` in the error path after the teardown, or
+in the `DSA_TAG_PROTO_MXL862` branch also when `ds->tag_8021q_ctx` is NULL.
+
+## In special tag mode reached at run time, a LAN host gets no DHCP lease
+
+**Status:** Known, minor. Found on 2026-10-26 during the tests for SDG-10261,
+on an SDG-9000 with build 26.11.0.101 of that date, kernel 6.18.55. A build
+without patch 990-50-05 shows the same result.
+
+### Symptom
+
+After a change of the tag protocol of the MxL862xx switch from
+`mxl862xx-8021q` to `mxl862xx` at run time, a Raspberry Pi on a LAN port
+gets no lease. dnsmasq logs each DHCPDISCOVER and sends a DHCPOFFER, and the
+host never sends a DHCPREQUEST. ping6 to the IPv6 link-local addresses of the
+host and of a satellite fails. A broadcast ARP to a satellite and unicast to it
+work. After the change back to `mxl862xx-8021q`, the host gets its lease at
+once.
+
+### Root cause
+
+Not known. Frames from the host reach the LAN port, so the loss is on the way
+from the CPU to the port. The test did not show whether the switch drops the
+DHCPOFFER or sends it changed.
+
+### Why it is left alone
+
+The device tree of the SDG-9000 selects `mxl862xx-8021q`, so only a change of
+the tag protocol at run time reaches special tag mode.
+
+### Direction
+
+Capture on the LAN host during special tag mode, and compare the DHCPOFFER
+with the frame that the host sends in tag_8021q mode.
