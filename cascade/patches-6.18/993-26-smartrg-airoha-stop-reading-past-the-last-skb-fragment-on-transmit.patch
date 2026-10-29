@@ -1,0 +1,51 @@
+From: Hoang Viet Pham <hoang.pham@adtran.com>
+Date: Wed, 28 Oct 2026 15:03:40 -0500
+Subject: [PATCH] airoha: stop reading past the last skb fragment on transmit
+
+qdma_wan_tx() and airoha_eth_fast_tx() map the linear part and then
+each fragment into one descriptor apiece. The loop body for descriptor
+i fetches the address and size of frags[i] for descriptor i + 1, so the
+last pass reads frags[nr_frags], one past the fragments the skb holds.
+With a full frags[] array that is past the end of the skb_shared_info:
+KASAN on the bench reports a slab-out-of-bounds read in
+airoha_eth_fast_tx() from a TCP send through the Wi-Fi loopback hook.
+The values are never used, so nothing is sent wrong, but the read can
+fault if the head ends at an unmapped page.
+
+Fetch the next fragment only when there is one.
+
+airoha_eth_transmit_packet() has the same loop, but nothing calls it.
+
+Signed-off-by: Hoang Viet Pham <hoang.pham@adtran.com>
+---
+ drivers/net/ethernet/airoha/arht_dp_api.c |   12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
+
+--- a/drivers/net/ethernet/airoha/arht_dp_api.c
++++ b/drivers/net/ethernet/airoha/arht_dp_api.c
+@@ -1637,8 +1637,10 @@ int qdma_wan_tx(struct sk_buff *skb, u32
+ 		WRITE_ONCE(desc->msg1, cpu_to_le32(msg1));
+ 		WRITE_ONCE(desc->msg2, cpu_to_le32(msg2));
+ 
+-		data = skb_frag_address(frag);
+-		len = skb_frag_size(frag);
++		if (i < nr_frags - 1) {
++			data = skb_frag_address(frag);
++			len = skb_frag_size(frag);
++		}
+ 	}
+ 
+ 	q->queued += i;
+@@ -2753,8 +2755,10 @@ int airoha_eth_fast_tx(struct sk_buff *s
+ 		WRITE_ONCE(desc->msg0, cpu_to_le32(msg0));
+ 		WRITE_ONCE(desc->msg1, cpu_to_le32(msg1));
+ 
+-		data = skb_frag_address(frag);
+-		len = skb_frag_size(frag);
++		if (i < nr_frags - 1) {
++			data = skb_frag_address(frag);
++			len = skb_frag_size(frag);
++		}
+ 	}
+ 	
+ 	q->queued += i;
