@@ -1,0 +1,147 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 29 Oct 2026 10:02:23 -0700
+Subject: [PATCH] netfilter: flowtable: drop the PVID that DSA untags in software
+
+Some DSA switches send each frame of a VLAN-aware bridge port to the
+CPU with the PVID tag. DSA removes that tag in software on receive.
+For an egress-untagged PVID, the bridge reports the port as one whose
+switch untags the VLAN in hardware. The flowtable then keeps the PVID
+in the lookup key of the ingress tuple, and the key of an untagged
+frame never matches it. A FIN or RST from that port does not close
+the flow, which lives until conntrack ends it.
+
+The DSA user port reports the VLAN that its receive path removes in
+its forward path element. The flowtable drops that VLAN from the
+ingress tuple. The hardware rule stays the same, because the rule
+builder skips this VLAN in the match and in the actions. DSA reports
+the VLAN instead of the bridge, because only DSA knows its receive
+path and the PVID can change after the VLAN is added.
+
+Fixes: 93e4649efa96 ("net: dsa: provide a software untagging function on RX for VLAN-aware bridges")
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ include/linux/netdevice.h          |    2 ++
+ net/dsa/user.c                     |   25 +++++++++++++++++++++++++
+ net/netfilter/nf_flow_table_path.c |   18 ++++++++++++++++++
+ net/netfilter/xt_FLOWOFFLOAD.c     |   17 +++++++++++++++++
+ 4 files changed, 62 insertions(+)
+
+--- a/include/linux/netdevice.h
++++ b/include/linux/netdevice.h
+@@ -903,6 +903,8 @@ struct net_device_path {
+ 		struct {
+ 			int port;
+ 			u16 proto;
++			u16 untag_vid;
++			__be16 untag_proto;
+ 		} dsa;
+ 		struct {
+ 			u8 wdma_idx;
+--- a/net/dsa/user.c
++++ b/net/dsa/user.c
+@@ -2545,6 +2545,30 @@ static void dsa_user_get_stats64(struct
+ 		dev_get_tstats64(dev, s);
+ }
+ 
++/* The VLAN that the receive path removes, see dsa_software_vlan_untag() */
++static void dsa_user_fill_forward_path_untag(struct dsa_port *dp,
++					     struct net_device *dev,
++					     struct net_device_path *path)
++{
++	struct dsa_switch *cpu_ds = dp->cpu_dp->ds;
++	struct net_device *br;
++	u16 pvid, proto;
++
++	if (!cpu_ds->untag_bridge_pvid && !cpu_ds->untag_vlan_aware_bridge_pvid)
++		return;
++	if (!dp->ds->untag_vlan_aware_bridge_pvid)
++		return;
++	/* dp->bridge is freed without an RCU grace period, use the adjacency */
++	br = netdev_master_upper_dev_get_rcu(dev);
++	if (!br || !netif_is_bridge_master(br) || !br_vlan_enabled(br))
++		return;
++	if (br_vlan_get_proto(br, &proto) || br_vlan_get_pvid_rcu(dev, &pvid))
++		return;
++
++	path->dsa.untag_vid = pvid;
++	path->dsa.untag_proto = htons(proto);
++}
++
+ static int dsa_user_fill_forward_path(struct net_device_path_ctx *ctx,
+ 				      struct net_device_path *path)
+ {
+@@ -2556,6 +2580,7 @@ static int dsa_user_fill_forward_path(st
+ 	path->type = DEV_PATH_DSA;
+ 	path->dsa.proto = cpu_dp->tag_ops->proto;
+ 	path->dsa.port = dp->index;
++	dsa_user_fill_forward_path_untag(dp, ctx->dev, path);
+ 	ctx->dev = conduit;
+ 
+ 	return 0;
+--- a/net/netfilter/nf_flow_table_path.c
++++ b/net/netfilter/nf_flow_table_path.c
+@@ -98,6 +98,23 @@ struct nft_forward_info {
+ 	enum flow_offload_xmit_type xmit_type;
+ };
+ 
++/* DSA removes this tag on receive, so the lookup key must not hold it */
++static void nft_dev_path_dsa_untag(struct nft_forward_info *info,
++				   const struct net_device_path *path)
++{
++	int n = info->num_encaps;
++
++	if (!path->dsa.untag_vid || !n ||
++	    !(info->ingress_vlans & BIT(n - 1)) ||
++	    info->encap[n - 1].id != path->dsa.untag_vid ||
++	    info->encap[n - 1].proto != path->dsa.untag_proto)
++		return;
++
++	info->ingress_vlans &= ~BIT(n - 1);
++	info->num_encaps--;
++	info->bridge_vlan = 0;
++}
++
+ static int nft_dev_path_info(const struct net_device_path_stack *stack,
+ 			     struct nft_forward_info *info,
+ 			     unsigned char *ha, struct nf_flowtable *flowtable)
+@@ -123,6 +140,7 @@ static int nft_dev_path_info(const struc
+ 			    path->type == DEV_PATH_IEEE80211)
+ 				break;
+ 			if (path->type == DEV_PATH_DSA) {
++				nft_dev_path_dsa_untag(info, path);
+ 				i = stack->num_paths;
+ 				break;
+ 			}
+--- a/net/netfilter/xt_FLOWOFFLOAD.c
++++ b/net/netfilter/xt_FLOWOFFLOAD.c
+@@ -46,6 +46,22 @@ struct nf_forward_info {
+ 	enum flow_offload_xmit_type xmit_type;
+ };
+ 
++/* DSA removes this tag on receive, so the lookup key must not hold it */
++static void nf_dev_path_dsa_untag(struct nf_forward_info *info,
++				  const struct net_device_path *path)
++{
++	int n = info->num_encaps;
++
++	if (!path->dsa.untag_vid || !n ||
++	    !(info->ingress_vlans & BIT(n - 1)) ||
++	    info->encap[n - 1].id != path->dsa.untag_vid ||
++	    info->encap[n - 1].proto != path->dsa.untag_proto)
++		return;
++
++	info->ingress_vlans &= ~BIT(n - 1);
++	info->num_encaps--;
++}
++
+ static DEFINE_SPINLOCK(hooks_lock);
+ 
+ struct xt_flowoffload_table flowtable[2];
+@@ -317,6 +333,7 @@ static int nf_dev_path_info(const struct
+ 			    path->type == DEV_PATH_IEEE80211)
+ 				break;
+ 			if (path->type == DEV_PATH_DSA) {
++				nf_dev_path_dsa_untag(info, path);
+ 				i = stack->num_paths;
+ 				break;
+ 			}

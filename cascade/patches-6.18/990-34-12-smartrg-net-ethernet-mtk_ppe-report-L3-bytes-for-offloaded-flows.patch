@@ -9,14 +9,16 @@ two byte meanings, with 14 or more bytes per offloaded packet.
 Routed flows now report their bytes without the Ethernet, VLAN, PPPoE
 and DSA tag headers of the ingress side of each packet. The headers
 come from the flowtable tuple, because the rule has no key for PPPoE
-or for a VLAN tag that a DSA switch adds. The ingress device lookup
-runs under RCU, because the flowtable worker holds no RTNL.
+or for a VLAN tag that a DSA switch adds. The tuple does not name the
+PVID tag that DSA removes in software, so the driver adds it when the
+bridge flags of the other tuple show the PVID. The ingress device
+lookup runs under RCU, because the flowtable worker holds no RTNL.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  drivers/net/ethernet/mediatek/mtk_ppe.h         |    1 
- drivers/net/ethernet/mediatek/mtk_ppe_offload.c |  105 +++++++++++++++++++-----
- 2 files changed, 85 insertions(+), 21 deletions(-)
+ drivers/net/ethernet/mediatek/mtk_ppe_offload.c |  136 ++++++++++++++++++++----
+ 2 files changed, 116 insertions(+), 21 deletions(-)
 
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.h
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.h
@@ -30,16 +32,42 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u16 rx_wcid;
 --- a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
-@@ -4,6 +4,8 @@
+@@ -3,7 +3,10 @@
+  *  Copyright (C) 2020 Felix Fietkau <nbd@nbd.name>
   */
  
++#include <linux/if_bridge.h>
  #include <linux/if_ether.h>
 +#include <linux/if_pppox.h>
 +#include <linux/if_vlan.h>
  #include <linux/rhashtable.h>
  #include <linux/ip.h>
  #include <linux/ipv6.h>
-@@ -423,6 +425,56 @@ mtk_flow_is_valid_idev(const struct mtk_
+@@ -222,6 +225,23 @@ mtk_flow_get_dsa_port(struct net_device
+ #endif
+ }
+ 
++static bool mtk_flow_dsa_pvid_tagged(struct net_device *dev)
++{
++#if IS_ENABLED(CONFIG_NET_DSA)
++	struct dsa_port *dp = dsa_port_from_netdev(dev);
++	struct net_device *br;
++
++	if (IS_ERR(dp) || !dp->ds->untag_vlan_aware_bridge_pvid)
++		return false;
++
++	br = netdev_master_upper_dev_get_rcu(dev);
++
++	return br && netif_is_bridge_master(br) && br_vlan_enabled(br);
++#else
++	return false;
++#endif
++}
++
+ /* Determine which conntrack direction (ORIGINAL / REPLY) the FOE entry
+  * represents, so the TCP ACK heuristic can compare upstream vs downstream
+  * accounting on the same flow.
+@@ -423,6 +443,66 @@ mtk_flow_is_valid_idev(const struct mtk_
  	return false;
  }
  
@@ -65,9 +93,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 + */
 +static u8
 +mtk_flow_ingress_l2_len(struct flow_cls_offload *f, struct flow_rule *rule,
-+			bool dsa_ingress)
++			bool dsa_ingress, bool dsa_pvid_tag)
 +{
 +	const struct flow_offload_tuple *tuple = mtk_flow_tuple_get(f);
++	const struct flow_offload_tuple *other;
 +	u8 len = ETH_HLEN;
 +	int i;
 +
@@ -90,21 +119,31 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +			len += VLAN_HLEN;
 +	}
 +
++	/* The switch stacks the PVID tag, and DSA removes it before the
++	 * flowtable sees the frame. The bridge VLAN of the port is its PVID
++	 * when the path toward the port holds no bridge VLAN.
++	 */
++	other = &f->flow->tuplehash[!tuple->dir].tuple;
++	if (dsa_ingress && dsa_pvid_tag && other->bridge_path &&
++	    !other->bridge_vlan)
++		len += VLAN_HLEN;
++
 +	return len;
 +}
 +
  static int
  mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
  			 int ppe_index)
-@@ -434,6 +486,7 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -434,6 +514,8 @@ mtk_flow_offload_replace(struct mtk_eth
  	struct mtk_foe_entry foe;
  	struct mtk_flow_entry *entry;
  	struct mtk_flow_entry *stale;
 +	bool dsa_ingress = false;
++	bool dsa_pvid_tag = false;
  	int offload_type = 0;
  	int wed_index = -1;
  	u16 addr_type = 0;
-@@ -447,29 +500,35 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -447,29 +529,36 @@ mtk_flow_offload_replace(struct mtk_eth
  
  	if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_META)) {
  		struct flow_match_meta match;
@@ -138,37 +177,39 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		 * ppe[mac->ppe_idx]; the lookup misses and the
 +		 * flow never binds in HW.
 +		 */
++		dsa_pvid_tag = mtk_flow_dsa_pvid_tagged(idev);
 +		dsa_ingress = mtk_flow_get_dsa_port(&idev, NULL) >= 0;
 +		if (mtk_is_netsys_v2_or_greater(eth) &&
 +		    mtk_flow_is_valid_idev(eth, idev)) {
 +			struct mtk_mac *mac = netdev_priv(idev);
-+
+ 
+-				if (WARN_ON(mac->ppe_idx >= eth->soc->ppe_num))
+-					return -EINVAL;
 +			ppe_idx = mac->ppe_idx;
 +		}
 +		rcu_read_unlock();
  
--				if (WARN_ON(mac->ppe_idx >= eth->soc->ppe_num))
--					return -EINVAL;
+-				ppe_index = mac->ppe_idx;
+-			}
 +		if (ppe_idx >= 0) {
 +			if (WARN_ON(ppe_idx >= eth->soc->ppe_num))
 +				return -EINVAL;
- 
--				ppe_index = mac->ppe_idx;
--			}
++
 +			ppe_index = ppe_idx;
  		}
  	} else {
  		return -EOPNOTSUPP;
-@@ -696,6 +755,8 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -696,6 +785,9 @@ mtk_flow_offload_replace(struct mtk_eth
  	entry->rx_wed_index = -1;
  	entry->ppe_index = ppe_index;
  	entry->wcid = wcid;
 +	if (offload_type != MTK_PPE_PKT_TYPE_BRIDGE)
-+		entry->l2_len = mtk_flow_ingress_l2_len(f, rule, dsa_ingress);
++		entry->l2_len = mtk_flow_ingress_l2_len(f, rule, dsa_ingress,
++							dsa_pvid_tag);
  
  	err = mtk_foe_entry_commit(eth->ppe[entry->ppe_index], entry);
  	if (err < 0)
-@@ -752,8 +813,10 @@ mtk_flow_offload_stats(struct mtk_eth *e
+@@ -752,8 +844,10 @@ mtk_flow_offload_stats(struct mtk_eth *e
  	packets = entry->packets;
  	bytes = entry->bytes;
  	mtk_foe_entry_get_stats(eth->ppe[entry->ppe_index], entry, &idle);
