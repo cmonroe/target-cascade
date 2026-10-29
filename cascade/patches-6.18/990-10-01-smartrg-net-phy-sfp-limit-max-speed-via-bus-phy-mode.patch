@@ -58,7 +58,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include <linux/rtnetlink.h>
  #include <linux/slab.h>
  #include <linux/workqueue.h>
-@@ -493,7 +496,8 @@ static void sfp_fixup_rollball_cc(struct
+@@ -499,7 +502,8 @@ static void sfp_fixup_rollball_cc(struct
  	sfp->id.base.extended_cc = SFF8024_ECC_10GBASE_T_SFI;
  }
  
@@ -68,7 +68,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				struct sfp_module_caps *caps)
  {
  	linkmode_set_bit(ETHTOOL_LINK_MODE_2500baseX_Full_BIT,
-@@ -501,23 +505,26 @@ static void sfp_quirk_2500basex(const st
+@@ -507,23 +511,26 @@ static void sfp_quirk_2500basex(const st
  	__set_bit(PHY_INTERFACE_MODE_2500BASEX, caps->interfaces);
  }
  
@@ -99,7 +99,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				      struct sfp_module_caps *caps)
  {
  	/* Ubiquiti U-Fiber Instant module claims that support all transceiver
-@@ -550,6 +557,80 @@ static void sfp_quirk_ubnt_uf_instant(co
+@@ -556,6 +563,80 @@ static void sfp_quirk_ubnt_uf_instant(co
  	{ .vendor = _v, .part = _p, .support = NULL, .fixup = _f, \
  	  .part_prefix_match = true }
  
@@ -180,7 +180,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static const struct sfp_quirk sfp_quirks[] = {
  	// Alcatel Lucent G-010S-P can operate at 2500base-X, but incorrectly
  	// report 2500MBd NRZ in their EEPROM
-@@ -2611,6 +2692,24 @@ static int sfp_sm_mod_probe(struct sfp *
+@@ -2618,6 +2699,24 @@ static int sfp_sm_mod_probe(struct sfp *
  		sfp->mdio_protocol = MDIO_I2C_NONE;
  
  	sfp->quirk = sfp_lookup_quirk(&id);

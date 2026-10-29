@@ -20,7 +20,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -1147,6 +1147,18 @@ void nf_flow_offload_add(struct nf_flowt
+@@ -1163,6 +1163,18 @@ void nf_flow_offload_add(struct nf_flowt
  	if (!offload)
  		return;
  

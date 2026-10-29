@@ -1,0 +1,34 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Wed, 28 Oct 2026 15:27:52 -0700
+Subject: [PATCH] net: airoha: keep the MAC setup for a flow priority above 0xFFFF
+
+The vendor hook that completes a PPE entry returned early for a flow
+priority above 0xFFFF. The entry then bound with zero MAC fields and
+no PPPoE session, and the update on the Ethernet transmit path does
+not write them. The netfilter flowtable gives the offload the
+priority of the packet that creates the flow. A tc class handle such
+as 1:10 is above 0xFFFF.
+
+A flow with such a priority gets the queue of a flow without a
+priority, because a class handle is not a queue priority. The hook
+sets the MAC addresses, the channel and the fast path bit for a flow
+with any priority.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/airoha/arht_ppe.c |    3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+--- a/drivers/net/ethernet/airoha/arht_ppe.c
++++ b/drivers/net/ethernet/airoha/arht_ppe.c
+@@ -4065,8 +4065,9 @@ void arht_modified_ppe_entry(struct airo
+ 		val = &hwe->ipv4.ib2;
+ 	}
+ 
++	/* A value above 0xFFFF is a tc class handle, not a queue priority */
+ 	if (priority > 0xFFFF) {
+-		return;
++		priority = 0;
+ 	}
+ 
+ 	*qdata = arht_ppe_foe_entry_set_qdata(dev, netdev, *qdata, priority, dsa_port);

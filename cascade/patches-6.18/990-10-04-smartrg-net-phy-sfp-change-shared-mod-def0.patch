@@ -40,7 +40,7 @@ Signed-off-by: neal.yen <neal.yen@mediatek.com>
  	GPIOD_ASIS,
  	GPIOD_ASIS,
  	GPIOD_ASIS,
-@@ -891,7 +891,7 @@ static unsigned int sfp_gpio_get_state(s
+@@ -904,7 +904,7 @@ static unsigned int sfp_gpio_get_state(s
  	unsigned int i, state, v;
  
  	for (i = state = 0; i < GPIO_MAX; i++) {
@@ -49,7 +49,7 @@ Signed-off-by: neal.yen <neal.yen@mediatek.com>
  			continue;
  
  		v = gpiod_get_value_cansleep(sfp->gpio[i]);
-@@ -3629,7 +3629,7 @@ static int sfp_probe(struct platform_dev
+@@ -3642,7 +3642,7 @@ static int sfp_probe(struct platform_dev
  	}
  
  	for (i = 0; i < GPIO_MAX; i++) {
@@ -58,7 +58,7 @@ Signed-off-by: neal.yen <neal.yen@mediatek.com>
  			continue;
  
  		sfp->gpio_irq[i] = gpiod_to_irq(sfp->gpio[i]);
-@@ -3646,9 +3646,16 @@ static int sfp_probe(struct platform_dev
+@@ -3659,9 +3659,16 @@ static int sfp_probe(struct platform_dev
  		if (!sfp_irq_name)
  			return -ENOMEM;
  

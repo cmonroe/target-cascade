@@ -45,7 +45,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -1085,7 +1085,10 @@ static void flow_offload_work_handler(st
+@@ -1101,7 +1101,10 @@ static void flow_offload_work_handler(st
  			WARN_ON_ONCE(1);
  	}
  

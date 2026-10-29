@@ -44,7 +44,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ip_decrease_ttl(iph);
  	skb_clear_tstamp(skb);
  
-@@ -681,7 +674,6 @@ static int nf_flow_offload_ipv6_forward(
+@@ -687,7 +680,6 @@ static int nf_flow_offload_ipv6_forward(
  	struct flow_offload *flow;
  	unsigned int thoff, mtu;
  	struct ipv6hdr *ip6h;
@@ -52,7 +52,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	dir = tuplehash->tuple.dir;
  	flow = container_of(tuplehash, struct flow_offload, tuplehash[dir]);
-@@ -710,12 +702,6 @@ static int nf_flow_offload_ipv6_forward(
+@@ -716,12 +708,6 @@ static int nf_flow_offload_ipv6_forward(
  	ip6h = ipv6_hdr(skb);
  	nf_flow_nat_ipv6(flow, skb, dir, ip6h);
  

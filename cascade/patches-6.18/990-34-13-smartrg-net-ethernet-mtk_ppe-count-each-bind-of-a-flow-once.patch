@@ -4,26 +4,30 @@ Subject: [PATCH] net: ethernet: mtk_ppe: count each bind of a flow once
 
 The PPE can age a bound slot while the flow entry still names it.
 Each later stats read then adds the count of the slot to the total of
-the entry again. A re-bind or a detach in the rx path loses the count
-of the slot instead, so the next delta is negative.
+the entry again. A re-bind, a detach in the rx path or a flush from
+the wireless driver loses the count of the slot instead. The next
+delta is then negative.
 
-An entry now moves the count of its slot into its total once, when it
-leaves the slot and before a commit restarts that count. A routed flow
-keeps its count across a PPE ageing and a re-bind, and no count
-repeats.
-The move reads the MIB, because the slot can hold packets since the
-last read. The stats read copies the total under the lock, because
-the rx path now changes it.
+An entry moves the count of its slot into its total once, when it
+leaves the slot and before a commit restarts that count. A flow keeps
+its count across a PPE ageing, a flush and a re-bind, and no count
+repeats. A subflow names its bridge entry, because every path that
+frees a subflow must move its count there. The move reads the MIB,
+because the slot can hold packets since the last read. The stats read
+copies the total under the lock, because the rx path and the flush
+change it. If the priority query fails, the entry keeps its old slot,
+because a flush reads the slot that each subflow names.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/mediatek/mtk_ppe.c |   73 ++++++++++++++++++++------------
- 1 file changed, 46 insertions(+), 27 deletions(-)
+ drivers/net/ethernet/mediatek/mtk_ppe.c |   99 ++++++++++++++++++++------------
+ drivers/net/ethernet/mediatek/mtk_ppe.h |    1
+ 2 files changed, 64 insertions(+), 36 deletions(-)
 
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
-@@ -647,6 +647,24 @@ static int __mtk_foe_entry_idle_time(str
- 		return now - timestamp;
+@@ -685,6 +685,24 @@ bool mtk_flow_entry_match(struct mtk_eth
+ 	return !memcmp(&entry->data.data, &data->data, len - 4);
  }
  
 +/* A commit to a slot restarts its count, so an entry must move the count
@@ -44,10 +48,30 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	return acct;
 +}
 +
+ static void
+ __mtk_foe_entry_unbind(struct mtk_ppe *ppe, struct mtk_flow_entry *entry)
+ {
+@@ -698,7 +716,7 @@ __mtk_foe_entry_unbind(struct mtk_ppe *p
+ 	hwe->ib1 |= FIELD_PREP(MTK_FOE_IB1_STATE, MTK_FOE_STATE_INVALID);
+ 	dma_wmb();
+ 	mtk_ppe_cache_clear(ppe);
+-	entry->hash = 0xffff;
++	mtk_flow_entry_detach(ppe, entry);
+ }
+ 
  static bool
- mtk_flow_entry_update(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
- 		      u64 *packets, u64 *bytes)
-@@ -667,12 +685,7 @@ mtk_flow_entry_update(struct mtk_ppe *pp
+@@ -796,6 +814,10 @@ __mtk_foe_entry_clear(struct mtk_ppe *pp
+ 	if (entry->type != MTK_FLOW_TYPE_L2_SUBFLOW)
+ 		return;
+ 
++	/* The bridge entry keeps the count of each subflow it loses */
++	entry->parent->prev_packets += entry->prev_packets;
++	entry->parent->prev_bytes += entry->prev_bytes;
++
+ 	hlist_del_init(&entry->l2_list);
+ 	hlist_del_init(&entry->list);
+ 	kfree(entry);
+@@ -893,12 +915,7 @@ mtk_flow_entry_update(struct mtk_ppe *pp
  
  	if (!mtk_flow_entry_match(ppe->eth, entry, &foe, len) ||
  	    FIELD_GET(MTK_FOE_IB1_STATE, foe.ib1) != MTK_FOE_STATE_BIND) {
@@ -61,7 +85,21 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		goto out;
  	}
  
-@@ -723,11 +736,11 @@ mtk_flow_entry_update_l2(struct mtk_ppe
+@@ -929,9 +946,11 @@ mtk_flow_entry_update_l2(struct mtk_ppe
+ 	hlist_for_each_entry_safe(cur, tmp, &entry->l2_flows, l2_list) {
+ 		int cur_idle;
+ 
++		/* Before the update, which can move the slot count into prev_* */
++		*packets += cur->prev_packets;
++		*bytes += cur->prev_bytes;
++
+ 		if (!mtk_flow_entry_update(ppe, cur, packets, bytes)) {
+-			entry->prev_packets += cur->prev_packets;
+-			entry->prev_bytes += cur->prev_bytes;
+ 			__mtk_foe_entry_clear(ppe, entry, false);
+ 			continue;
+ 		}
+@@ -949,11 +968,11 @@ mtk_flow_entry_update_l2(struct mtk_ppe
  void mtk_foe_entry_get_stats(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
  			     int *idle)
  {
@@ -75,7 +113,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (entry->type == MTK_FLOW_TYPE_L2)
  		mtk_flow_entry_update_l2(ppe, entry);
  	else
-@@ -873,12 +886,11 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+@@ -1069,6 +1088,7 @@ mtk_foe_entry_commit_subflow(struct mtk_
+ 		return;
+ 
+ 	flow_info->type = MTK_FLOW_TYPE_L2_SUBFLOW;
++	flow_info->parent = entry;
+ 	flow_info->hash = hash;
+ 	flow_info->wed_index = entry->wed_index;
+ 	flow_info->wcid = entry->wcid;
+@@ -1112,12 +1132,11 @@ void __mtk_ppe_check_skb(struct mtk_ppe
  	const struct mtk_soc_data *soc = ppe->eth->soc;
  	struct hlist_head *head = &ppe->foe_flow[hash / soc->hash_offset];
  	struct mtk_foe_entry *hwe = mtk_foe_get_entry(ppe, hash);
@@ -87,10 +133,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct ethhdr *eh;
 -	bool found = false;
  	int entry_len;
+ 	int dscp;
  	u8 *tag;
- 
-@@ -891,29 +903,36 @@ void __mtk_ppe_check_skb(struct mtk_ppe
- 	memcpy(&foe, hwe, entry_len);
+@@ -1133,36 +1152,44 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+ 	dscp = mtk_ppe_skb_dscp(skb);
  
  	hlist_for_each_entry_safe(entry, n, head, list) {
 -		if (found ||
@@ -108,15 +154,14 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -				__mtk_foe_entry_clear(ppe, entry, false);
 +		if (!bound &&
 +		    mtk_flow_entry_match(ppe->eth, entry, &foe, entry_len)) {
-+			if (entry->hash != 0xffff)
-+				mtk_flow_entry_detach(ppe, entry);
 +			bound = entry;
  			continue;
  		}
  
--		entry->hash = hash;
--		__mtk_foe_entry_commit(ppe, &entry->data, hash);
 -		found = true;
+-		if (!mtk_foe_entry_set_prio(ppe, entry, &entry->data, dscp)) {
+-			entry->hash = 0xffff;
+-			continue;
 +		/* Detach only entries whose own slot no longer
 +		 * holds their flow; a still-bound neighbor in this
 +		 * bucket must be left alone or it can never
@@ -128,7 +173,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		     !mtk_flow_entry_still_bound(ppe, entry))) {
 +			mtk_flow_entry_detach(ppe, entry);
 +			__mtk_foe_entry_clear(ppe, entry, false);
-+		}
+ 		}
+-
+-		entry->rx_wed_index = rx_wed_index;
+-		entry->rx_wcid = rx_wcid;
+-		entry->hash = hash;
+-		__mtk_foe_entry_commit(ppe, &entry->data, hash);
  	}
  
 -	if (found)
@@ -136,6 +186,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	 * named the slot must take its count first.
 +	 */
 +	if (bound) {
++		/* An entry that does not bind keeps its slot, so a subflow
++		 * always names one until a stats read frees it.
++		 */
++		if (!mtk_foe_entry_set_prio(ppe, bound, &bound->data, dscp))
++			goto out;
++
++		if (bound->hash != 0xffff)
++			mtk_flow_entry_detach(ppe, bound);
++		bound->rx_wed_index = rx_wed_index;
++		bound->rx_wcid = rx_wcid;
 +		bound->hash = hash;
 +		__mtk_foe_entry_commit(ppe, &bound->data, hash);
  		goto out;
@@ -143,3 +203,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	eh = eth_hdr(skb);
  	ether_addr_copy(key.dest_mac, eh->h_dest);
+--- a/drivers/net/ethernet/mediatek/mtk_ppe.h
++++ b/drivers/net/ethernet/mediatek/mtk_ppe.h
+@@ -305,6 +305,7 @@ struct mtk_flow_entry {
+ 		struct {
+ 			struct hlist_node list;
+ 			struct hlist_node l2_list;
++			struct mtk_flow_entry *parent;
+ 		};
+ 		/* L2 flows */
+ 		struct {

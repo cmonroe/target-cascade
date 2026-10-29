@@ -46,7 +46,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				unsigned int mode, phy_interface_t interface,
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-@@ -1695,4 +1695,6 @@ static inline bool mtk_qtx_sch_is_v3_lay
+@@ -1699,4 +1699,6 @@ static inline bool mtk_qtx_sch_is_v3_lay
  	       eth->soc->caps != MT7988_CAPS;
  }
  
@@ -55,7 +55,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #endif /* MTK_ETH_H */
 --- a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
-@@ -369,6 +369,23 @@ mtk_flow_set_output_device(struct mtk_et
+@@ -370,6 +370,23 @@ mtk_flow_set_output_device(struct mtk_et
  		queue = pse_port - 1;
  	}
  

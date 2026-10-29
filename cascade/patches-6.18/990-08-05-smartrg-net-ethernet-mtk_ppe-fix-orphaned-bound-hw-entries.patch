@@ -21,8 +21,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
-@@ -521,6 +521,76 @@ mtk_flow_entry_match(struct mtk_eth *eth
- 	return !memcmp(&entry->data.data, &data->data, len - 4);
+@@ -693,6 +693,76 @@ __mtk_foe_entry_unbind(struct mtk_ppe *p
+ 	entry->hash = 0xffff;
  }
  
 +static bool
@@ -98,17 +98,17 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void
  __mtk_foe_entry_clear(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
  		      bool set_state)
-@@ -536,6 +606,9 @@ __mtk_foe_entry_clear(struct mtk_ppe *pp
+@@ -708,6 +778,9 @@ __mtk_foe_entry_clear(struct mtk_ppe *pp
  		return;
  	}
  
 +	if (entry->hash == 0xffff && set_state)
 +		mtk_foe_entry_clear_orphan(ppe, entry);
 +
- 	if (entry->hash != 0xffff && set_state) {
- 		struct mtk_foe_entry *hwe = mtk_foe_get_entry(ppe, entry->hash);
- 
-@@ -812,7 +885,16 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+ 	if (set_state)
+ 		__mtk_foe_entry_unbind(ppe, entry);
+ 	entry->hash = 0xffff;
+@@ -1054,7 +1127,16 @@ void __mtk_ppe_check_skb(struct mtk_ppe
  	hlist_for_each_entry_safe(entry, n, head, list) {
  		if (found ||
  		    !mtk_flow_entry_match(ppe->eth, entry, &foe, entry_len)) {

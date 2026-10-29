@@ -27,7 +27,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/include/net/netfilter/nf_flow_table.h
 +++ b/include/net/netfilter/nf_flow_table.h
-@@ -208,6 +208,9 @@ struct flow_offload {
+@@ -209,6 +209,9 @@ struct flow_offload {
  
  unsigned long flow_offload_get_timeout(struct flow_offload *flow);
  
@@ -106,7 +106,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int err;
 --- a/net/netfilter/nft_flow_offload.c
 +++ b/net/netfilter/nft_flow_offload.c
-@@ -123,10 +123,13 @@ static void nft_flow_offload_eval(const
+@@ -140,10 +140,13 @@ static void nft_flow_offload_eval(const
  	if (!nf_ct_is_confirmed(ct))
  		goto out;
  
@@ -123,7 +123,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
 --- a/net/netfilter/xt_FLOWOFFLOAD.c
 +++ b/net/netfilter/xt_FLOWOFFLOAD.c
-@@ -528,6 +528,9 @@ flowoffload_tg(struct sk_buff *skb, cons
+@@ -548,6 +548,9 @@ flowoffload_tg(struct sk_buff *skb, cons
  	if (!devs[dir] || !devs[!dir])
  		return XT_CONTINUE;
  

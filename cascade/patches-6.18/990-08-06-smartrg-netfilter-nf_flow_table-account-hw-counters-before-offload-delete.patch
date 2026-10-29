@@ -20,7 +20,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -1000,14 +1000,6 @@ out:
+@@ -1016,14 +1016,6 @@ out:
  	nf_flow_offload_destroy(flow_rule);
  }
  
@@ -35,7 +35,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void flow_offload_tuple_stats(struct flow_offload_work *offload,
  				     enum flow_offload_tuple_dir dir,
  				     struct flow_stats *stats)
-@@ -1018,30 +1010,55 @@ static void flow_offload_tuple_stats(str
+@@ -1034,30 +1026,55 @@ static void flow_offload_tuple_stats(str
  			      &offload->flowtable->flow_block.cb_list);
  }
  

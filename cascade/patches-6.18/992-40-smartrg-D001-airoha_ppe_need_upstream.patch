@@ -194,7 +194,15 @@
  
  	if (rhashtable_lookup(&eth->flow_table, &f->cookie,
  			      airoha_flow_table_params))
-@@ -1194,6 +1221,9 @@ static int airoha_ppe_flow_offload_repla
+@@ -1174,7 +1201,6 @@ static int airoha_ppe_flow_offload_repla
+ 		case FLOW_ACTION_REDIRECT:
+ 			odev = act->dev;
+ 			break;
+-		case FLOW_ACTION_PRIORITY:
+ 		case FLOW_ACTION_CSUM:
+ 			break;
+ 		case FLOW_ACTION_VLAN_PUSH:
+@@ -1195,6 +1221,9 @@ static int airoha_ppe_flow_offload_repla
  			data.pppoe.sid = act->pppoe.sid;
  			data.pppoe.num++;
  			break;
@@ -204,7 +212,7 @@
  		default:
  			return -EOPNOTSUPP;
  		}
-@@ -1204,7 +1234,7 @@ static int airoha_ppe_flow_offload_repla
+@@ -1205,7 +1234,7 @@ static int airoha_ppe_flow_offload_repla
  		return -EINVAL;
  
  	err = airoha_ppe_foe_entry_prepare(eth, &hwe, odev, offload_type,
@@ -213,7 +221,7 @@
  	if (err)
  		return err;
  
-@@ -1279,6 +1309,9 @@ static int airoha_ppe_flow_offload_repla
+@@ -1280,6 +1309,9 @@ static int airoha_ppe_flow_offload_repla
  	e->cookie = f->cookie;
  	memcpy(&e->data, &hwe, sizeof(e->data));
  
@@ -223,7 +231,7 @@
  	err = airoha_ppe_foe_flow_commit_entry(eth->ppe, e);
  	if (err)
  		goto free_entry;
-@@ -1549,6 +1582,9 @@ void airoha_ppe_init_upd_mem(struct airo
+@@ -1550,6 +1582,9 @@ void airoha_ppe_init_upd_mem(struct airo
  		     FIELD_PREP(PPE_UPDMEM_ADDR_MASK, port->id) |
  		     FIELD_PREP(PPE_UPDMEM_OFFSET_MASK, 1) |
  		     PPE_UPDMEM_WR_MASK | PPE_UPDMEM_REQ_MASK);

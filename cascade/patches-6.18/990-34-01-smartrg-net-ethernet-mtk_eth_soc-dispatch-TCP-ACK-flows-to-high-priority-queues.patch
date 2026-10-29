@@ -54,7 +54,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
-@@ -500,8 +500,17 @@ int mtk_foe_entry_set_queue(struct mtk_e
+@@ -656,8 +656,17 @@ int mtk_foe_entry_set_queue(struct mtk_e
  	return 0;
  }
  
@@ -74,7 +74,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  {
  	int type = mtk_get_ib1_pkt_type(eth, entry->ib1);
  
-@@ -511,9 +520,8 @@ mtk_flow_entry_match_len(struct mtk_eth
+@@ -667,9 +676,8 @@ mtk_flow_entry_match_len(struct mtk_eth
  		return offsetof(struct mtk_foe_entry, ipv4.ib2);
  }
  
@@ -88,13 +88,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return false;
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.h
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.h
-@@ -403,10 +403,14 @@ int mtk_foe_entry_set_wdma(struct mtk_et
+@@ -419,6 +419,7 @@ int mtk_foe_entry_set_wdma(struct mtk_et
  			   bool amsdu_en);
  int mtk_foe_entry_set_queue(struct mtk_eth *eth, struct mtk_foe_entry *entry,
  			    unsigned int queue);
 +unsigned int mtk_foe_entry_get_queue(struct mtk_eth *eth, struct mtk_foe_entry *entry);
  int mtk_foe_entry_commit(struct mtk_ppe *ppe, struct mtk_flow_entry *entry);
  void mtk_foe_entry_clear(struct mtk_ppe *ppe, struct mtk_flow_entry *entry);
+ void mtk_foe_entry_unbind(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
+@@ -428,5 +429,8 @@ int mtk_foe_entry_flow_idle(struct mtk_p
  int mtk_ppe_debugfs_init(struct mtk_ppe *ppe, int index);
  void mtk_foe_entry_get_stats(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
  			     int *idle);
@@ -209,13 +211,13 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int
  mtk_flow_set_output_device(struct mtk_eth *eth, struct mtk_foe_entry *foe,
 -			   struct net_device *dev, const u8 *dest_mac,
--			   int *wed_index)
+-			   int *wed_index, u16 *wcid)
 +			   struct net_device *dev, struct nf_conn *ct,
-+			   const u8 *dest_mac, int *wed_index)
++			   const u8 *dest_mac, int *wed_index, u16 *wcid)
  {
  	struct mtk_wdma_info info = {};
  	struct mtk_mac *mac;
-@@ -278,6 +368,16 @@ mtk_flow_set_output_device(struct mtk_et
+@@ -279,6 +369,16 @@ mtk_flow_set_output_device(struct mtk_et
  	} else {
  		queue = pse_port - 1;
  	}
@@ -232,15 +234,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mtk_foe_entry_set_queue(eth, foe, queue);
  
  out:
-@@ -548,8 +648,9 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -551,8 +651,9 @@ mtk_flow_offload_replace(struct mtk_eth
  		kfree(stale);
  	}
  
 -	err = mtk_flow_set_output_device(eth, &foe, odev, data.eth.h_dest,
--					 &wed_index);
+-					 &wed_index, &wcid);
 +	err = mtk_flow_set_output_device(eth, &foe, odev,
 +					 f->flow ? f->flow->ct : NULL,
-+					 data.eth.h_dest, &wed_index);
++					 data.eth.h_dest, &wed_index, &wcid);
  	if (err)
  		return err;
  
@@ -256,7 +258,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	u32 classid;
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -890,11 +890,13 @@ static int nf_flow_offload_alloc(const s
+@@ -906,11 +906,13 @@ static int nf_flow_offload_alloc(const s
  }
  
  static void nf_flow_offload_init(struct flow_cls_offload *cls_flow,
@@ -270,7 +272,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	cls_flow->common.protocol = proto;
  	cls_flow->common.prio = priority;
  	cls_flow->common.extack = extack;
-@@ -916,7 +918,7 @@ static int nf_flow_offload_tuple(struct
+@@ -932,7 +934,7 @@ static int nf_flow_offload_tuple(struct
  	__be16 proto = ETH_P_ALL;
  	int err, i = 0;
  

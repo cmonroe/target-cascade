@@ -140,7 +140,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  };
  
  /* struct mtk_mac -	the structure that holds the info about the MACs of the
-@@ -1714,5 +1734,6 @@ static inline bool mtk_qtx_sch_is_v3_lay
+@@ -1718,5 +1738,6 @@ static inline bool mtk_qtx_sch_is_v3_lay
  }
  
  bool mtk_queue_has_rate_cap(struct mtk_eth *eth, unsigned int idx);

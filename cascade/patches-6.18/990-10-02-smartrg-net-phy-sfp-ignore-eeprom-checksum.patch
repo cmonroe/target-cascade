@@ -1,6 +1,6 @@
 --- a/drivers/net/phy/sfp.c
 +++ b/drivers/net/phy/sfp.c
-@@ -2595,12 +2595,11 @@ static int sfp_sm_mod_probe(struct sfp *
+@@ -2602,12 +2602,11 @@ static int sfp_sm_mod_probe(struct sfp *
  				 "EEPROM base structure checksum failure (0x%02x != 0x%02x)\n",
  				 check, id.base.cc_base);
  		} else {
@@ -14,7 +14,7 @@
  		}
  	}
  
-@@ -2624,12 +2623,11 @@ static int sfp_sm_mod_probe(struct sfp *
+@@ -2631,12 +2630,11 @@ static int sfp_sm_mod_probe(struct sfp *
  				 "EEPROM extended structure checksum failure (0x%02x != 0x%02x)\n",
  				 check, id.ext.cc_ext);
  		} else {

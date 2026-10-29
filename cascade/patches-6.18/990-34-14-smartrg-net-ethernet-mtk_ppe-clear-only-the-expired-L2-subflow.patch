@@ -18,10 +18,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
-@@ -719,7 +719,7 @@ mtk_flow_entry_update_l2(struct mtk_ppe
+@@ -951,7 +951,7 @@ mtk_flow_entry_update_l2(struct mtk_ppe
+ 		*bytes += cur->prev_bytes;
+ 
  		if (!mtk_flow_entry_update(ppe, cur, packets, bytes)) {
- 			entry->prev_packets += cur->prev_packets;
- 			entry->prev_bytes += cur->prev_bytes;
 -			__mtk_foe_entry_clear(ppe, entry, false);
 +			__mtk_foe_entry_clear(ppe, cur, false);
  			continue;
