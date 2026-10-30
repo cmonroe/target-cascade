@@ -246,3 +246,42 @@ patches apply. With the special tag tagger, 990-50-04 applies, and the delay
 of BPDUs from the host in that mode is not tested. Then repeat the tests of
 SDG-10261: the first BPDU at a peer after link up, and `received tcn bpdu` on
 the unit.
+
+## An image step run alone packs the FIT twice into the .sos
+
+**Status:** Known, minor, not reproduced in this form. Recorded on 2026-10-29
+during the work on SDG-13044. Scott Iveland saw a .sos of 116.6 MB in
+2026-09, after he ran the image step alone after a full build. The size alone
+does not prove the double FIT: an allcdts .sos of a full build is also about
+116 MB.
+
+### Symptom
+
+The .sos is about 20 MB larger than a .sos of a full build. The root file
+system in it holds `/Boot/fit-multi.itb`, and the .sos also carries the same
+FIT as its `Boot/fit-multi.itb` member.
+
+### Root cause
+
+`Build/SrgDiskSquashfs` in `cascade/image/cascade.mk` uses the generic
+`root.squashfs` of `TARGET_DIR` as the root file system of the .sos. After
+that, it copies the FIT into `TARGET_DIR/Boot` for the squashfs of the .img.
+`Image/Prepare` in `cascade/image/Makefile` creates `TARGET_DIR/Boot`, but
+does not empty it.
+
+A full build is not affected: `package/install` in the OpenWrt tree
+removes `TARGET_DIR` and installs it again before the image step. An image
+step run alone, for example `make target/linux/install`, finds the FIT of
+the previous build in `TARGET_DIR/Boot` and packs it into the generic
+`root.squashfs`.
+
+### Why it is left alone
+
+Only an image step run alone reaches the fault. `sos bld` and the release
+builds run `package/install` first.
+
+### Direction
+
+Remove `$(TARGET_DIR)/Boot/fit-multi.itb` in `Image/Prepare`, before the
+generic `root.squashfs`. Then run the image step alone after a full build,
+and compare the size of `root.squashfs.run` with the size after a full build.
