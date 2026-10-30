@@ -12,6 +12,11 @@
 #include "an7581-smartrg-dragontail.dtsi"
 #include "an7581-smartrg-pon.dtsi"
 
+/* NPU packet pool sizes of the AN7581 vendor feed for the MT7992 (Kite) */
+#define NPU_PKT_BUF_SIZE	2048
+#define NPU_SKB_NUM		16384
+#define NPU_TX_PACKET_NUM	13312
+
 / {
 	model = "SmartRG SDG P72v Plus";
 	compatible = "smartrg,sdg-p72v-plus", "airoha,an7581", "airoha,en7581";
@@ -468,7 +473,17 @@
 	};
 };
 
+&npu_pkt {
+	reg = <0x0 0x8a000000 0x0 (NPU_SKB_NUM * NPU_PKT_BUF_SIZE)>;
+};
+
+&npu_txpkt {
+	reg = <0x0 0x8cc00000 0x0 (NPU_TX_PACKET_NUM * NPU_PKT_BUF_SIZE)>;
+};
+
 &npu {
+	airoha,npu-skb-num = <NPU_SKB_NUM>;
+	airoha,npu-tx-token-num = <NPU_TX_PACKET_NUM>;
 	status = "okay";
 };
 

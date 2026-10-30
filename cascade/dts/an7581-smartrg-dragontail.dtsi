@@ -29,6 +29,11 @@
 	};
 };
 
+/* The NPU firmware of the AN7581 vendor feed fits in 2 MiB. */
+&npu_binary {
+	reg = <0x0 0x84000000 0x0 0x200000>;
+};
+
 /* The sound node of an7581.dtsi uses the AFE as a DAI provider. */
 &afe {
 	#sound-dai-cells = <0>;
