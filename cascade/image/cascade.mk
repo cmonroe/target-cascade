@@ -210,7 +210,7 @@ define Image/Flash/mkflash_emmc
 	else \
 		IMGFLAG=""; \
 	fi; \
-	bash -c "CDT=$(1) $(SRGRUN) IMGMETA $(BINNAME)"; \
+	bash -c "CDT=$(1) $(SRGRUN) IMGMETA $(BINNAME)" || exit 1; \
 	if [ -f $(KDIR)/img_meta/metadata ]; then \
 		IMGMETA="-m $(KDIR)/img_meta"; \
 	else \
