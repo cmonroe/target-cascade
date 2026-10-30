@@ -23,7 +23,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/airoha/arht_ppe.c
 +++ b/drivers/net/ethernet/airoha/arht_ppe.c
-@@ -934,6 +934,13 @@ int airoha_set_ppe_mac(struct airoha_foe
+@@ -977,6 +977,13 @@ int airoha_set_ppe_mac(struct airoha_foe
  	}
  	l2->dest_mac_hi = get_unaligned_be32(dst_mac);
  	l2->dest_mac_lo = get_unaligned_be16(dst_mac + 4);

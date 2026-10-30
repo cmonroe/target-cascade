@@ -24,7 +24,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include <linux/interrupt.h>
  #include <linux/pinctrl/devinfo.h>
  #include <linux/phylink.h>
-@@ -3962,6 +3963,28 @@
+@@ -3890,6 +3891,28 @@ static irqreturn_t mtk_handle_irq_rx(int
  	return IRQ_HANDLED;
  }
  
@@ -53,7 +53,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static irqreturn_t mtk_handle_irq_tx(int irq, void *_eth)
  {
  	struct mtk_eth *eth = _eth;
-@@ -6666,6 +6689,7 @@
+@@ -6474,6 +6497,7 @@ static int mtk_probe(struct platform_dev
  					       dev_name(eth->dev), &eth->rx_napi[0]);
  			if (err)
  				goto err_free_dev;
@@ -61,7 +61,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  			if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSS)) {
  				for (i = 1; i < MTK_RX_RSS_NUM; i++) {
-@@ -6676,6 +6700,9 @@
+@@ -6484,6 +6508,9 @@ static int mtk_probe(struct platform_dev
  							       &eth->rx_napi[MTK_RSS_RING(i)]);
  					if (err)
  						goto err_free_dev;

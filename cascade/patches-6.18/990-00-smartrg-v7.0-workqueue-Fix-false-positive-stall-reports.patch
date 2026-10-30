@@ -32,7 +32,7 @@ Signed-off-by: Tejun Heo <tj@kernel.org>
 
 --- a/kernel/workqueue.c
 +++ b/kernel/workqueue.c
-@@ -7669,8 +7669,28 @@ static void wq_watchdog_timer_fn(struct
+@@ -7720,8 +7720,28 @@ static void wq_watchdog_timer_fn(struct
  		else
  			ts = touched;
  
@@ -60,9 +60,9 @@ Signed-off-by: Tejun Heo <tj@kernel.org>
 +				continue;
 +
  			lockup_detected = true;
- 			if (pool->cpu >= 0 && !(pool->flags & POOL_BH)) {
+ 			if (is_percpu_pool(pool) && !(pool->flags & POOL_BH)) {
  				pool->cpu_stall = true;
-@@ -7681,8 +7701,6 @@ static void wq_watchdog_timer_fn(struct
+@@ -7732,8 +7752,6 @@ static void wq_watchdog_timer_fn(struct
  			pr_cont(" stuck for %us!\n",
  				jiffies_to_msecs(now - pool_ts) / 1000);
  		}

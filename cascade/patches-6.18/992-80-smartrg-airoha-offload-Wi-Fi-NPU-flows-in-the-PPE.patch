@@ -89,7 +89,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	eth->ppe = ppe;
 --- a/drivers/net/ethernet/airoha/arht_ppe.c
 +++ b/drivers/net/ethernet/airoha/arht_ppe.c
-@@ -3361,7 +3361,7 @@ void npu_get_entry_bind(struct sk_buff *
+@@ -3452,7 +3452,7 @@ void npu_get_entry_bind(struct sk_buff *
  		struct airoha_flow_table_entry *flow_e = airoha_flow_table_entry_get_by_hash(glb_eth->ppe, hash);
  		if(flow_e)
  			flow_e->ingress_dev_idx = WIFI_DEV;			
@@ -98,7 +98,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  }
  
-@@ -3535,6 +3535,32 @@ unlock:
+@@ -3626,6 +3626,32 @@ unlock:
  	}
  }
  
@@ -131,7 +131,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  struct airoha_flow_table_entry *airoha_flow_table_entry_get_by_hash(struct airoha_ppe *ppe, u32 hash)
  {
  	struct airoha_flow_table_entry *e;
-@@ -3589,6 +3615,26 @@ int __airoha_ppe_foe_commit_entry(struct
+@@ -3680,6 +3706,26 @@ int __airoha_ppe_foe_commit_entry(struct
  	return ret;
  }
  
@@ -158,7 +158,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void airoha_set_flow_destination(struct net_device *dev, struct airoha_flow_table_entry *e)
  {
          if(!dev || !e){
-@@ -3600,13 +3646,23 @@ void airoha_set_flow_destination(struct
+@@ -3691,13 +3737,23 @@ void airoha_set_flow_destination(struct
                  AIROHA_LOG(AIROHA_DEBUG_LEVEL_ERR, "destination set to PON\n");
                  e->e_magic = PON;
          }
@@ -183,7 +183,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
          return;
  }
  
-@@ -3944,9 +4000,9 @@ void arht_modified_ppe_entry(struct airo
+@@ -4035,9 +4091,9 @@ void arht_modified_ppe_entry(struct airo
  		return;
  	}
  
@@ -195,7 +195,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	struct airoha_gdm_dev *dev = airoha_ppe_get_gdm_dev(glb_eth, netdev);
-@@ -4274,6 +4330,14 @@ static int airoha_ppe_netdev_event(struc
+@@ -4365,6 +4421,14 @@ static int airoha_ppe_netdev_event(struc
  	switch (event) {
  	case NETDEV_UNREGISTER:
  		airoha_ppe_clean_entry_by_landev(dev);

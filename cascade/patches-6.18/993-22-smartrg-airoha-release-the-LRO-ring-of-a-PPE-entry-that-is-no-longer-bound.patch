@@ -29,7 +29,7 @@ Signed-off-by: Hoang Pham <hoang.pham@adtran.com>
 
 --- a/drivers/net/ethernet/airoha/arht_ppe.c
 +++ b/drivers/net/ethernet/airoha/arht_ppe.c
-@@ -3362,7 +3362,10 @@ int ppe_entry_is_valid(u32 foe_entry_idx
+@@ -3422,7 +3422,10 @@ int ppe_entry_is_valid(u32 foe_entry_idx
          return -1;
      }
      

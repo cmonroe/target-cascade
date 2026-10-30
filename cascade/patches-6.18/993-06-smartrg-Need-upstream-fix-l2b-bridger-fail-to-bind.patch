@@ -264,7 +264,7 @@
  	case PPE_PKT_TYPE_IPV6_ROUTE_5T:
 --- a/drivers/net/ethernet/airoha/arht_ppe.c
 +++ b/drivers/net/ethernet/airoha/arht_ppe.c
-@@ -913,7 +913,7 @@ int airoha_set_ppe_mac(struct airoha_foe
+@@ -956,7 +956,7 @@ int airoha_set_ppe_mac(struct airoha_foe
  			l2 = &foe_entry->ipv4.l2.common;			
  			break;
  		case PPE_PKT_TYPE_BRIDGE:
@@ -273,7 +273,7 @@
  			break;
  		case PPE_PKT_TYPE_IPV6_ROUTE_3T:
  		case PPE_PKT_TYPE_IPV6_ROUTE_5T:
-@@ -1044,8 +1044,8 @@ void ppe_set_vlan_info(struct airoha_foe
+@@ -1087,8 +1087,8 @@ void ppe_set_vlan_info(struct airoha_foe
  		hwe->ipv6.l2.vlan2 = vid2;
  	}
  	else if(IS_L2_RRIDGE(hwe)){
@@ -284,7 +284,7 @@
  	}
  
  	return;
-@@ -1122,7 +1122,7 @@ static bool arht_ppe_l4s_apply(struct ai
+@@ -1165,7 +1165,7 @@ static bool arht_ppe_l4s_apply(struct ai
  	if (type == PPE_PKT_TYPE_BRIDGE) {
  		data = &hwe->bridge.data;
  		ib2 = &hwe->bridge.ib2;
@@ -293,7 +293,7 @@
  	} else if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
  		data = &hwe->ipv6.data;
  		ib2 = &hwe->ipv6.ib2;
-@@ -1288,13 +1288,13 @@ static void airoha_ppe_general_bind(stru
+@@ -1331,13 +1331,13 @@ static void airoha_ppe_general_bind(stru
  			break;
  		
  		case PPE_PKT_TYPE_BRIDGE:
@@ -313,7 +313,7 @@
  			break;
  		
  		case PPE_PKT_TYPE_IPV6_ROUTE_3T:
-@@ -1874,8 +1874,8 @@ int airoha_ppe_clean_entry_by_gemport(un
+@@ -1941,8 +1941,8 @@ int airoha_ppe_clean_entry_by_gemport(un
  			ib2 = foe_entry->ipv6.ib2;
  			l2 = &foe_entry->ipv6.l2;
  		} else if(ptype == PPE_PKT_TYPE_BRIDGE){
@@ -324,7 +324,7 @@
  		} else if(ptype == PPE_PKT_TYPE_IPV4_DSLITE){
  			ib2 = foe_entry->dslite.ib2;
  			l2 = &foe_entry->dslite.l2.common;
-@@ -1930,8 +1930,8 @@ static int airoha_ppe_clean_entry_by_cha
+@@ -1997,8 +1997,8 @@ static int airoha_ppe_clean_entry_by_cha
  			data = foe_entry->ipv6.data;
  			ib2 = foe_entry->ipv6.ib2;
  		} else if(ptype == PPE_PKT_TYPE_BRIDGE){
@@ -335,7 +335,7 @@
  		} else if(ptype == PPE_PKT_TYPE_IPV4_DSLITE){
  			data = foe_entry->dslite.data;
  			ib2 = foe_entry->dslite.ib2;
-@@ -2001,8 +2001,8 @@ static int airoha_ppe_clean_entry_by_fpo
+@@ -2068,8 +2068,8 @@ static int airoha_ppe_clean_entry_by_fpo
  			data = foe_entry->ipv6.data;
  			ib2 = foe_entry->ipv6.ib2;
  		} else if(ptype == PPE_PKT_TYPE_BRIDGE){
@@ -346,7 +346,7 @@
  		} else if(ptype == PPE_PKT_TYPE_IPV4_DSLITE){
  			data = foe_entry->dslite.data;
  			ib2 = foe_entry->dslite.ib2;
-@@ -2066,7 +2066,7 @@ static int airoha_ppe_clean_entry_by_mac
+@@ -2133,7 +2133,7 @@ static int airoha_ppe_clean_entry_by_mac
  		if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
  			l2 = &foe_entry->ipv6.l2;
  		} else if(type == PPE_PKT_TYPE_BRIDGE){
@@ -355,7 +355,7 @@
  		} else if(type == PPE_PKT_TYPE_IPV4_DSLITE){
  			l2 = &foe_entry->dslite.l2.common;
  		} else {
-@@ -2075,10 +2075,10 @@ static int airoha_ppe_clean_entry_by_mac
+@@ -2142,10 +2142,10 @@ static int airoha_ppe_clean_entry_by_mac
  		}
  
  		if(type ==PPE_PKT_TYPE_BRIDGE){
@@ -370,7 +370,7 @@
  		}else {
  			*((__be32 *)h_dest) = cpu_to_be32(l2->dest_mac_hi);
  			*((__be16 *)&h_dest[4]) = cpu_to_be16(l2->dest_mac_lo);
-@@ -2185,14 +2185,14 @@ static int airoha_ppe_clean_entry_by_typ
+@@ -2252,14 +2252,14 @@ static int airoha_ppe_clean_entry_by_typ
  		if (ptype >= PPE_PKT_TYPE_IPV6_ROUTE_3T) {
  			l2 = &foe_entry->ipv6.l2;
  		} else if(ptype == PPE_PKT_TYPE_BRIDGE){
@@ -388,7 +388,7 @@
  		}else {
  			*((__be32 *)h_dest) = cpu_to_be32(l2->dest_mac_hi);
  			*((__be16 *)&h_dest[4]) = cpu_to_be16(l2->dest_mac_lo);
-@@ -2557,16 +2557,16 @@ static int airoha_ppe_set_multicast_vlan
+@@ -2625,16 +2625,16 @@ static int airoha_ppe_set_multicast_vlan
          return -1;
      }
  
@@ -413,7 +413,7 @@
  
  	l2->etype &= ~(0x3 << 8);
  	l2->etype |= (0x3 & vpm) << 8;
-@@ -2621,8 +2621,8 @@ static int airoha_ppe_is_multicast_entry
+@@ -2689,8 +2689,8 @@ static int airoha_ppe_is_multicast_entry
  	}
  	else if (ptype == PPE_PKT_TYPE_BRIDGE)
  	{
@@ -424,7 +424,7 @@
  
  		if(h_dest[0] == 0x01 && h_dest[1] == 0x00 && h_dest[2] == 0x5E) {
  			return 1;
-@@ -2673,11 +2673,11 @@ static int airoha_ppe_set_special_tag(in
+@@ -2741,11 +2741,11 @@ static int airoha_ppe_set_special_tag(in
  	}
  
  	ptype = FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, foe_entry->ib1);
@@ -441,7 +441,7 @@
  		l2 = &foe_entry->dslite.l2.common;
  	} else {
          l2 = &foe_entry->ipv4.l2.common;
-@@ -2924,7 +2924,7 @@ void airoha_ppe_foe_flow_update_pon_offl
+@@ -2987,7 +2987,7 @@ void airoha_ppe_foe_flow_update_pon_offl
  				
  				case PPE_PKT_TYPE_BRIDGE:
  					e->data.bridge.data = data;
@@ -450,7 +450,7 @@
  					e->data.bridge.ib2 &= ~AIROHA_FOE_IB2_NBQ;
  					e->data.bridge.ib2 |= FIELD_PREP(AIROHA_FOE_IB2_NBQ, pinfo->channel);	
  					break;
-@@ -3386,7 +3386,7 @@ void airoha_ppe_foe_flow_update_wifi_npu
+@@ -3448,7 +3448,7 @@ void airoha_ppe_foe_flow_update_wifi_npu
  					
  					case PPE_PKT_TYPE_BRIDGE:
  						e->data.bridge.data = data;
@@ -459,7 +459,7 @@
  						e->data.bridge.ib2 &= ~AIROHA_FOE_IB2_PSE_QOS;
  						e->data.bridge.ib2 &= ~AIROHA_FOE_IB2_NBQ;
  						e->data.bridge.ib2 |= FIELD_PREP(AIROHA_FOE_IB2_NBQ, pinfo->nbq);
-@@ -3430,7 +3430,7 @@ void airoha_ppe_foe_flow_update_wifi_npu
+@@ -3492,7 +3492,7 @@ void airoha_ppe_foe_flow_update_wifi_npu
  					struct airoha_foe_mac_info_common *l2;
  	
  					if (pkt_type == PPE_PKT_TYPE_BRIDGE)

@@ -85,7 +85,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		mtk_eth_dbg_init(eth);
  	}
  
- 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+ 	/* we run 2 devices on the same DMA ring so we need a dummy device
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 @@ -18,10 +18,13 @@

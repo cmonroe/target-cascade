@@ -36,7 +36,7 @@ Signed-off-by: Hoang Viet Pham <hoang.pham@adtran.com>
  	}
  
  	q->queued += i;
-@@ -2753,8 +2755,10 @@ int airoha_eth_fast_tx(struct sk_buff *s
+@@ -2755,8 +2757,10 @@ int airoha_eth_fast_tx(struct sk_buff *s
  		WRITE_ONCE(desc->msg0, cpu_to_le32(msg0));
  		WRITE_ONCE(desc->msg1, cpu_to_le32(msg1));
  

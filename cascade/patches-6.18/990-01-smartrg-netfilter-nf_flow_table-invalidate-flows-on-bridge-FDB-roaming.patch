@@ -84,7 +84,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	rhashtable_remove_fast(&flow_table->rhashtable,
  			       &flow->tuplehash[FLOW_OFFLOAD_DIR_ORIGINAL].node,
  			       nf_flow_offload_rhash_params);
-@@ -745,6 +771,9 @@ int nf_flow_table_init(struct nf_flowtab
+@@ -750,6 +776,9 @@ int nf_flow_table_init(struct nf_flowtab
  	INIT_DELAYED_WORK(&flowtable->gc_work, nf_flow_offload_work_gc);
  	flow_block_init(&flowtable->flow_block);
  	init_rwsem(&flowtable->flow_block_lock);
@@ -94,7 +94,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	err = rhashtable_init(&flowtable->rhashtable,
  			      &nf_flow_offload_rhash_params);
-@@ -797,6 +826,123 @@ void nf_flow_table_cleanup(struct net_de
+@@ -802,6 +831,123 @@ void nf_flow_table_cleanup(struct net_de
  }
  EXPORT_SYMBOL_GPL(nf_flow_table_cleanup);
  
@@ -218,7 +218,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void nf_flow_table_free(struct nf_flowtable *flow_table)
  {
  	mutex_lock(&flowtable_lock);
-@@ -895,8 +1041,27 @@ static int __init nf_flow_table_module_i
+@@ -900,8 +1046,27 @@ static int __init nf_flow_table_module_i
  	if (ret)
  		goto out_bpf;
  
@@ -246,7 +246,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  out_bpf:
  	nf_flow_table_offload_exit();
  out_offload:
-@@ -906,6 +1071,11 @@ out_offload:
+@@ -911,6 +1076,11 @@ out_offload:
  
  static void __exit nf_flow_table_module_exit(void)
  {

@@ -98,7 +98,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
 --- a/drivers/net/ethernet/airoha/arht_ppe.c
 +++ b/drivers/net/ethernet/airoha/arht_ppe.c
-@@ -3801,6 +3801,13 @@ void airoha_pon_set_macaddr(const u8 *ad
+@@ -3892,6 +3892,13 @@ void airoha_pon_set_macaddr(const u8 *ad
  	u32 val, reg;
  	struct airoha_eth *eth = glb_eth;
  
@@ -112,7 +112,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	reg = REG_FE_WAN_MAC_H;
  	val = (addr[0] << 16) | (addr[1] << 8) | addr[2];
  	airoha_fe_wr(eth, reg, val);
-@@ -4389,6 +4396,8 @@ static struct notifier_block airoha_ppe_
+@@ -4480,6 +4487,8 @@ static struct notifier_block airoha_ppe_
  	.notifier_call = airoha_ppe_netdev_event,
  };
  
@@ -121,7 +121,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void arht_ppe_init(struct airoha_ppe *ppe)
  {
  	/*clear all sram ppe table*/
-@@ -4404,7 +4413,10 @@ void arht_ppe_init(struct airoha_ppe *pp
+@@ -4495,7 +4504,10 @@ void arht_ppe_init(struct airoha_ppe *pp
  	arht_ppe_general_init(ppe);
  	airoha_hwnat_loopback_init();
  
@@ -133,7 +133,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  void arht_ppe_deinit(void)
-@@ -4419,5 +4431,8 @@ void arht_ppe_deinit(void)
+@@ -4510,5 +4522,8 @@ void arht_ppe_deinit(void)
  	arht_ppe_general_exit();
  	airoha_hwnat_loopback_exit();
  

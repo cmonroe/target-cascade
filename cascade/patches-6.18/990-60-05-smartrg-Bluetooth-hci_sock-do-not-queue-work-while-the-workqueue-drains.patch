@@ -22,7 +22,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/net/bluetooth/hci_sock.c
 +++ b/net/bluetooth/hci_sock.c
-@@ -1808,6 +1808,18 @@ static int hci_logging_frame(struct sock
+@@ -1810,6 +1810,18 @@ static int hci_logging_frame(struct sock
  	return err;
  }
  
@@ -41,7 +41,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int hci_sock_sendmsg(struct socket *sock, struct msghdr *msg,
  			    size_t len)
  {
-@@ -1887,7 +1899,7 @@ static int hci_sock_sendmsg(struct socke
+@@ -1889,7 +1901,7 @@ static int hci_sock_sendmsg(struct socke
  		}
  
  		skb_queue_tail(&hdev->raw_q, skb);
@@ -50,7 +50,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	} else if (hci_skb_pkt_type(skb) == HCI_COMMAND_PKT) {
  		u16 opcode = get_unaligned_le16(skb->data);
  		u16 ogf = hci_opcode_ogf(opcode);
-@@ -1909,7 +1921,7 @@ static int hci_sock_sendmsg(struct socke
+@@ -1911,7 +1923,7 @@ static int hci_sock_sendmsg(struct socke
  
  		if (ogf == 0x3f) {
  			skb_queue_tail(&hdev->raw_q, skb);
@@ -59,7 +59,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		} else {
  			/* Stand-alone HCI commands must be flagged as
  			 * single-command requests.
-@@ -1917,7 +1929,7 @@ static int hci_sock_sendmsg(struct socke
+@@ -1919,7 +1931,7 @@ static int hci_sock_sendmsg(struct socke
  			bt_cb(skb)->hci.req_flags |= HCI_REQ_START;
  
  			skb_queue_tail(&hdev->cmd_q, skb);
@@ -68,7 +68,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		}
  	} else {
  		if (!capable(CAP_NET_RAW)) {
-@@ -1933,7 +1945,7 @@ static int hci_sock_sendmsg(struct socke
+@@ -1935,7 +1947,7 @@ static int hci_sock_sendmsg(struct socke
  		}
  
  		skb_queue_tail(&hdev->raw_q, skb);

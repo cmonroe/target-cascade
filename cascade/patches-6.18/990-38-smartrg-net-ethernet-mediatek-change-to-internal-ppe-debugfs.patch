@@ -23,7 +23,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 +		mtk_ppe_debugfs_init(eth);
  	}
  
- 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+ 	/* we run 2 devices on the same DMA ring so we need a dummy device
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
 @@ -1326,6 +1326,7 @@ struct mtk_ppe *mtk_ppe_init(struct mtk_

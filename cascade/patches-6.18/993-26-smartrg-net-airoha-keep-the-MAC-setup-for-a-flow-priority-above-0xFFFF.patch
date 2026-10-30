@@ -21,7 +21,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/airoha/arht_ppe.c
 +++ b/drivers/net/ethernet/airoha/arht_ppe.c
-@@ -4065,8 +4065,9 @@ void arht_modified_ppe_entry(struct airo
+@@ -4125,8 +4125,9 @@ void arht_modified_ppe_entry(struct airo
  		val = &hwe->ipv4.ib2;
  	}
  

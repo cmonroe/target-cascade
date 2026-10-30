@@ -171,7 +171,7 @@ Signed-off-by: Cezary Wilmanski <cezary.wilmanski@adtran.com>
  #endif
 --- a/drivers/net/phy/aquantia/aquantia_main.c
 +++ b/drivers/net/phy/aquantia/aquantia_main.c
-@@ -943,6 +943,8 @@ static int aqr_gen1_config_init(struct p
+@@ -946,6 +946,8 @@ static int aqr_gen1_config_init(struct p
  			return ret;
  	}
  
@@ -180,7 +180,7 @@ Signed-off-by: Cezary Wilmanski <cezary.wilmanski@adtran.com>
  	return 0;
  }
  
-@@ -1378,6 +1380,7 @@ static int aqr107_probe(struct phy_devic
+@@ -1381,6 +1383,7 @@ static int aqr107_probe(struct phy_devic
  static void aqr107_remove(struct phy_device *phydev)
  {
  	aqr_mib_remove(phydev);

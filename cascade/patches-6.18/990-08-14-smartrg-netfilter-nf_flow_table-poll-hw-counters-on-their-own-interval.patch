@@ -59,7 +59,7 @@ gc pass.
  };
  
  #define NF_FLOW_DISSECTOR(__match, __type, __field)	\
-@@ -1069,9 +1070,15 @@ static void flow_offload_work_stats(stru
+@@ -1070,9 +1071,15 @@ static void flow_offload_work_stats(stru
  
  	flow_offload_work_stats_read(offload, stats);
  
@@ -78,7 +78,7 @@ gc pass.
  
  	if (offload->flowtable->flags & NF_FLOWTABLE_COUNTER)
  		flow_offload_work_stats_acct(offload, stats);
-@@ -1146,6 +1153,7 @@ nf_flow_offload_work_alloc(struct nf_flo
+@@ -1139,6 +1146,7 @@ nf_flow_offload_work_alloc(struct nf_flo
  	}
  
  	offload->cmd = cmd;
@@ -86,7 +86,7 @@ gc pass.
  	offload->flow = flow;
  	offload->flowtable = flowtable;
  	INIT_WORK(&offload->work, flow_offload_work_handler);
-@@ -1191,20 +1199,40 @@ void nf_flow_offload_del(struct nf_flowt
+@@ -1184,20 +1192,40 @@ void nf_flow_offload_del(struct nf_flowt
  	flow_offload_queue_work(offload);
  }
  
