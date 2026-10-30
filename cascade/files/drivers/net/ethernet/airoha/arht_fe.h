@@ -178,6 +178,8 @@ int fe_api_set_dev_stat_ratelimit_mode(struct ecnt_fe_data *fe_data);
 void airoha_fe_core_reset(struct airoha_eth *eth);
 void airoha_fe_do_core_reset(struct airoha_eth *eth);
 extern atomic_t fe_core_reset_count;
+void airoha_fe_oq_stat_monitor(struct airoha_eth *eth);
+void airoha_fe_oq_monitor_init(struct airoha_eth *eth);
 void airoha_fe_pse_oq_set_fc_disable(struct airoha_eth *eth, u32 port, u32 queue);
 int airoha_fe_gdm_rls(struct airoha_gdm_port *port);
 

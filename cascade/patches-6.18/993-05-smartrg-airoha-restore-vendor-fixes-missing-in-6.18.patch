@@ -18,11 +18,15 @@ an address compare. A clean no longer deletes the conntrack. The local
 fastpath cleans the entry of a session that is idle for a second;
 without loose TCP pickup, a deleted conntrack kills that connection.
 
+The Airoha feed of 2026-10-25 (9cc6ba0) already requires both ports
+of one pair to match in airoha_ppe_clean_entry_by_port(), so this
+patch no longer changes that match.
+
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/airoha/arht_dp_api.c |   47 ++++--
- drivers/net/ethernet/airoha/arht_ppe.c    |  217 ++++++------------------------
- 2 files changed, 79 insertions(+), 185 deletions(-)
+ drivers/net/ethernet/airoha/arht_dp_api.c |   47 +++-
+ drivers/net/ethernet/airoha/arht_ppe.c    |  192 ++------------------
+ 2 files changed, 60 insertions(+), 179 deletions(-)
 
 --- a/drivers/net/ethernet/airoha/arht_dp_api.c
 +++ b/drivers/net/ethernet/airoha/arht_dp_api.c
@@ -180,7 +184,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  				return -1;
  			}
  		}
-@@ -1218,7 +1204,7 @@ static void airoha_ppe_general_bind(stru
+@@ -1261,7 +1247,7 @@ static void airoha_ppe_general_bind(stru
  	}
  	airoha_ppe_foe_get_vlan_vpm(skb, &vpm);
  
@@ -189,7 +193,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return;
  
  	type = FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, hwe->ib1);
-@@ -1861,81 +1847,6 @@ static int airoha_ppe_drop_packet_handle
+@@ -1928,81 +1914,6 @@ static int airoha_ppe_drop_packet_handle
  
  }
  
@@ -271,7 +275,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int airoha_ppe_clean_entry_by_gemport(unsigned int gemport_id)
  {
  	struct airoha_foe_entry *foe_entry;
-@@ -1943,7 +1854,6 @@ int airoha_ppe_clean_entry_by_gemport(un
+@@ -2010,7 +1921,6 @@ int airoha_ppe_clean_entry_by_gemport(un
  	unsigned int idx = 0, ptype = 0, ib2 = 0;
  	struct airoha_foe_mac_info_common *l2;
  	int fpidx = 0;
@@ -279,7 +283,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	for (idx = 0; idx < ppe_num_entries;idx++)
  	{
-@@ -1986,11 +1896,6 @@ int airoha_ppe_clean_entry_by_gemport(un
+@@ -2053,11 +1963,6 @@ int airoha_ppe_clean_entry_by_gemport(un
  
          AIROHA_LOG(AIROHA_DEBUG_LEVEL_WARN, "%s: gemport_id(%d): %u\n", __func__, idx, l2->etype);
  
@@ -291,7 +295,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
          spin_lock_bh(&ppe_lock);
  		airoha_ppe_delete_entry(glb_eth->ppe, foe_entry, idx);
  	    spin_unlock_bh(&ppe_lock);
-@@ -2005,7 +1910,6 @@ static int airoha_ppe_clean_entry_by_cha
+@@ -2072,7 +1977,6 @@ static int airoha_ppe_clean_entry_by_cha
  	u32 ppe_num_entries = airoha_ppe_get_total_num_entries(glb_eth->ppe);
  	unsigned int idx = 0, ptype = 0, ib2 = 0, data = 0;
  	int cur_channel = 0, fpidx = 0;
@@ -299,7 +303,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	for (idx = 0; idx < ppe_num_entries;idx++)
  	{
-@@ -2049,11 +1953,6 @@ static int airoha_ppe_clean_entry_by_cha
+@@ -2116,11 +2020,6 @@ static int airoha_ppe_clean_entry_by_cha
  
          AIROHA_LOG(AIROHA_DEBUG_LEVEL_WARN, "%s: channel(%d): %d \n", __func__, idx, cur_channel);
  
@@ -311,7 +315,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
          spin_lock_bh(&ppe_lock);
  		airoha_ppe_delete_entry(glb_eth->ppe, foe_entry, idx);
  	    spin_unlock_bh(&ppe_lock);
-@@ -2266,7 +2165,6 @@ static int airoha_ppe_clean_entry_by_typ
+@@ -2333,7 +2232,6 @@ static int airoha_ppe_clean_entry_by_typ
  	unsigned int idx, ptype;
  	struct airoha_foe_mac_info_common *l2;
      unsigned char h_dest[ETH_ALEN];
@@ -319,7 +323,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	
  	for (idx = 0; idx < ppe_num_entries; idx++)
  	{
-@@ -2315,11 +2213,6 @@ static int airoha_ppe_clean_entry_by_typ
+@@ -2382,11 +2280,6 @@ static int airoha_ppe_clean_entry_by_typ
  			continue;
  		}
  
@@ -331,7 +335,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		spin_lock_bh(&ppe_lock);
  		airoha_ppe_delete_entry(glb_eth->ppe, foe_entry, idx);
          spin_unlock_bh(&ppe_lock);
-@@ -2335,7 +2228,6 @@ static int airoha_ppe_clean_entry_by_ip(
+@@ -2402,7 +2295,6 @@ static int airoha_ppe_clean_entry_by_ip(
  	int index = 0;
  	unsigned int idx = 0, ptype = 0;
  	unsigned int ip1 = 0, ip2 = 0, ip3 = 0, ip4 = 0;
@@ -339,7 +343,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	for (idx = 0; idx < ppe_num_entries; idx++)
  	{
-@@ -2400,11 +2292,6 @@ static int airoha_ppe_clean_entry_by_ip(
+@@ -2467,11 +2359,6 @@ static int airoha_ppe_clean_entry_by_ip(
  			printk("current entry(%d): %pI4->%pI4 => %pI4->%pI4 \n", idx, &ip1, &ip2, &ip3, &ip4);
  		}
  
@@ -351,48 +355,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		spin_lock_bh(&ppe_lock);
  		airoha_ppe_delete_entry(glb_eth->ppe, foe_entry, idx);
          spin_unlock_bh(&ppe_lock);
-@@ -2420,7 +2307,6 @@ static int airoha_ppe_clean_entry_by_por
-     unsigned int idx = 0, ptype = 0;
-     u16 sp1 = 0, dp1 = 0, sp2 = 0, dp2 = 0;
-     bool matched = false;
--	int delete_count = 0;
- 
-     if (src_port == 0 && dest_port == 0){
-         return -EINVAL;
-@@ -2477,13 +2363,27 @@ static int airoha_ppe_clean_entry_by_por
- 
-         /* Check if any extracted port matches the target port(s) */
-         matched = false;
--        if (dest_port != 0) {
--            if (dp1 == dest_port || dp2 == dest_port)
-+        if (src_port != 0 && dest_port != 0)
-+        {
-+            bool src_matched = (sp1 == src_port || sp2 == src_port);
-+            bool dst_matched = (dp1 == dest_port || dp2 == dest_port);
-+            if (src_matched && dst_matched){
-                 matched = true;
--        }
--        if (src_port != 0) {
--            if (sp1 == src_port || sp2 == src_port)
-+            }
-+
-+            src_matched = (sp1 == dest_port || sp2 == dest_port);
-+            dst_matched = (dp1 == src_port || dp2 == src_port);
-+            if (src_matched && dst_matched){
-+                matched = true;
-+            }
-+        } else if (src_port != 0) {
-+            if (sp1 == src_port || sp2 == src_port){
-                 matched = true;
-+            }
-+        } else if (dest_port != 0) {
-+            if (dp1 == dest_port || dp2 == dest_port){
-+                matched = true;
-+            }
-         }
- 
-         if (!matched) {
-@@ -2496,11 +2396,6 @@ static int airoha_ppe_clean_entry_by_por
+@@ -2572,11 +2459,6 @@ static int airoha_ppe_clean_entry_by_por
                     idx, ptype, sp1, dp1, sp2, dp2);
          }
  
@@ -404,7 +367,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
          spin_lock_bh(&ppe_lock);
          airoha_ppe_delete_entry(glb_eth->ppe, foe_entry, idx);
          spin_unlock_bh(&ppe_lock);
-@@ -2520,10 +2415,8 @@ static int airoha_ppe_clean_multicast_en
+@@ -2601,10 +2483,8 @@ static int airoha_ppe_clean_multicast_en
  static int airoha_ppe_clean_entry_by_landev(struct net_device *dev)
  {
  	struct airoha_foe_entry *foe_entry;
@@ -415,7 +378,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
    
  	if(!dev || !glb_eth || !glb_eth->ppe)
  		return -EINVAL;
-@@ -2549,24 +2442,8 @@ static int airoha_ppe_clean_entry_by_lan
+@@ -2630,24 +2510,8 @@ static int airoha_ppe_clean_entry_by_lan
  			continue;
  		}
  

@@ -74,8 +74,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		list_move_tail(&e->list, &q->tx_list);
  	}
  
-@@ -2311,7 +2320,7 @@ int speedtest_tx_offload(struct sk_buff
- 	if(skb->dev && memcmp(skb->dev->name,"eth",3) == 0)
+@@ -2312,7 +2321,7 @@ int speedtest_tx_offload(struct sk_buff
+ 	if(skb->dev)
  	{
  		gdm_dev = airoha_ppe_get_gdm_dev(glb_eth, skb->dev);
 -		if (arht_is_valid_gdm_dev(glb_eth, gdm_dev) && !(gdm_dev->flags & AIROHA_PRIV_F_WAN))
@@ -83,8 +83,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			return 0;
  	}
  
-@@ -2413,7 +2422,7 @@ int speedtest_tx_offload(struct sk_buff
- 	if(skb->dev && memcmp(skb->dev->name,"eth",3) == 0)
+@@ -2415,7 +2424,7 @@ int speedtest_tx_offload(struct sk_buff
+ 	if(skb->dev)
  	{
  		gdm_dev = airoha_ppe_get_gdm_dev(glb_eth, skb->dev);
 -		if (arht_is_valid_gdm_dev(glb_eth, gdm_dev) && !(gdm_dev->flags & AIROHA_PRIV_F_WAN))
@@ -92,7 +92,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			return 0;
  	}
  
-@@ -2705,6 +2714,7 @@ int airoha_eth_fast_tx(struct sk_buff *s
+@@ -2707,6 +2716,7 @@ int airoha_eth_fast_tx(struct sk_buff *s
  		e->skb = i ? NULL : skb;
  		e->dma_addr = addr;
  		e->dma_len = len;
@@ -100,7 +100,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		e = list_first_entry(&q->tx_list, struct airoha_queue_entry,
  				     list);
-@@ -2744,6 +2754,7 @@ error_unmap:
+@@ -2746,6 +2756,7 @@ error_unmap:
  		dma_unmap_single(netdev->dev.parent, e->dma_addr, e->dma_len,
  				 DMA_TO_DEVICE);
  		e->dma_addr = 0;

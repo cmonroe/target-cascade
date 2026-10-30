@@ -18,28 +18,25 @@ driver sets the length of an LRO aggregate. The entry skips the NPU
 flow counter, as upstream does for Wi-Fi receive; conntrack counts
 the flow.
 
+The 2026-10-25 feed marks the Wi-Fi receive entry and drops the LRO
+length fix. When no session holds the FOE index of a frame, it finds
+the session by the ports of the frame and moves the session to that
+index. This patch removes that lookup and the move, so a session keeps
+the one entry it bound, and the entry of a frame without a session is
+released. It keeps the port check of the feed in the lookup by FOE
+index, the lookup through a VLAN device and the l4_hash check.
+
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/airoha/arht_ppe.c     |   52 ++++++++
+ drivers/net/ethernet/airoha/arht_ppe.c     |   48 ++++++
  drivers/net/ethernet/airoha/arht_ppe.h     |    2 
- drivers/net/ethernet/airoha/arht_wifi_lo.c |  110 +++++++++++++------
+ drivers/net/ethernet/airoha/arht_wifi_lo.c |  155 ++++++++++----------
  drivers/net/ethernet/airoha/arht_wifi_lo.h |    2 
- 4 files changed, 132 insertions(+), 34 deletions(-)
+ 4 files changed, 130 insertions(+), 77 deletions(-)
 
 --- a/drivers/net/ethernet/airoha/arht_ppe.c
 +++ b/drivers/net/ethernet/airoha/arht_ppe.c
-@@ -1464,7 +1464,9 @@ int arht_general_offload_bind(struct sk_
- 		airoha_set_ppe_mac(hwe,skb->dev,mac_h+6,mac_h,0);
- 	}
- 
--	airoha_ppe_foe_commit_entry_ptr(glb_eth->ppe, hwe, foe_entry_idx, 0);
-+	/* LOCAL_IN_NS entries come only from the Wi-Fi local fastpath. */
-+	airoha_ppe_foe_commit_entry_ptr(glb_eth->ppe, hwe, foe_entry_idx,
-+					type == PPE_UDF_LOCAL_IN_NS);
- 
- unlock:	
- 	spin_unlock_bh(&ppe_lock);
-@@ -1473,6 +1475,54 @@ unlock:
+@@ -1540,6 +1540,54 @@ unlock:
  }
  EXPORT_SYMBOL(arht_general_offload_bind);
  
@@ -107,7 +104,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void arht_ppe_general_exit(void);
 --- a/drivers/net/ethernet/airoha/arht_wifi_lo.c
 +++ b/drivers/net/ethernet/airoha/arht_wifi_lo.c
-@@ -272,29 +272,51 @@ static bool wifi_lo_is_wifi_dev(struct n
+@@ -289,46 +289,50 @@ static bool wifi_lo_is_wifi_dev(struct n
      return dev && dev->ieee80211_ptr;
  }
  
@@ -152,6 +149,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct net_bridge_fdb_entry *f;
  	struct net_bridge *br;
  	struct net_device *dev = NULL;
+-    u16 vid=0;
  
 -	if (!skb->dev || !netif_is_bridge_master(skb->dev) ||
 -	    !skb_mac_header_was_set(skb))
@@ -162,63 +160,106 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	br = netdev_priv(br_dev);
  
  	rcu_read_lock();
--	f = br_fdb_find_rcu(br, eth_hdr(skb)->h_source, 0);
-+	f = br_fdb_find_rcu(br, eth_hdr(skb)->h_source, vid);
+-	/* The FDB is keyed by VID.  0 is correct only while the bridge is not
+-	 * VLAN filtering; with filtering on, use the VLAN this frame arrived
+-	 * on.  At LOCAL_IN the bridge has already consumed an untagged-egress
+-	 * tag, so fall back to the bridge's own PVID in that case.
+-	 *
+-	 * NOTE: the true ingress VID is not recoverable from the skb here, so
+-	 * this assumes the bridge-self PVID matches the port VLAN -- correct
+-	 * for the single-VLAN bridges we support, and in no case worse than
+-	 * the hardcoded 0 it replaces.
+-	 */
+-	if (br_opt_get(br, BROPT_VLAN_ENABLED)) {
+-		if (skb_vlan_tag_present(skb))
+-			vid = skb_vlan_tag_get_id(skb);
+-		else if (br_vlan_get_pvid_rcu(skb->dev, &vid))
+-			vid = 0;
+-	}
+-
+ 	f = br_fdb_find_rcu(br, eth_hdr(skb)->h_source, vid);
  	if (f) {
  		const struct net_bridge_port *dst = READ_ONCE(f->dst);
+@@ -640,33 +644,6 @@ static struct tcphdr *wifi_lo_rx_tcp_hea
+ }
  
-@@ -578,16 +600,24 @@ static int wifi_lo_prepare_gro(struct sk
- 	struct wifi_lo *lo;
- 	struct net_device *dev;
- 	struct sock *sk;
-+	u16 hash;
- 
+ /*
+- * Move a live session to the FOE index its bound entry now uses. Needed
+- * when the PPE entry was cleared and the flow rebound elsewhere; with a
+- * publish-once hash every force-CPU packet of the flow would miss.
+- * NOTE: del + re-add of the same node without a grace period can make a
+- * concurrent reader of the old bucket stop early; that reader just takes
+- * the port fallback in wifi_lo_prepare_gro, nothing is lost.
+- */
+-static void wifi_lo_hash_rekey(struct wifi_lo *lo, u16 new_hash)
+-{
+-	u16 old_hash;
+-
+-	spin_lock_bh(&wifi_lo_lock);
+-	old_hash = lo->hash;
+-	if (test_bit(WIFI_LO_F_VALID, &lo->flags) && old_hash != new_hash) {
+-		if (old_hash)
+-			hash_del_rcu(&lo->hash_node);
+-		WRITE_ONCE(lo->hash, new_hash);
+-		hash_add_rcu(wifi_lo_hash_ht, &lo->hash_node, new_hash);
+-		atomic_inc(&wifi_lo_cnt_rehash);
+-		wifi_lo_dbg_rl("rehash lport=%u rport=%u hash %u -> %u\n",
+-			       ntohs(lo->lport), ntohs(lo->rport),
+-			       old_hash, new_hash);
+-	}
+-	spin_unlock_bh(&wifi_lo_lock);
+-}
+-
+-/*
+  * wifi_lo_prepare_gro - prepare skb for napi_gro_receive delivery.
+  *
+  * Return value semantics (contract with airoha_receive_hook):
+@@ -686,6 +663,9 @@ static int wifi_lo_prepare_gro(struct sk
  	if (unlikely(!skb_mac_header_was_set(skb)))
  		goto free;
  
 +	if (!skb->l4_hash || skb->sw_hash)
 +		goto free;
 +
-+	hash = FOE_ENTRY_NUM(skb);
-+
- 	/* Single RCU section covers the table lookup, the skip_copy set,
- 	 * and the dev capture. (12) */
+ 	hash = FOE_ENTRY_NUM(skb);
+ 	th = wifi_lo_rx_tcp_header(skb, ipv6);
+ 
+@@ -694,26 +674,15 @@ static int wifi_lo_prepare_gro(struct sk
  	rcu_read_lock();
--	lo = wifi_lo_find_by_hash(FOE_ENTRY_NUM(skb));
-+	lo = wifi_lo_find_by_hash(hash);
+ 	lo = wifi_lo_find_by_hash(hash, th);
  	if (unlikely(!lo)) {
- 		rcu_read_unlock();
+-		/* FOE index moved (entry cleared + rebound) or never got
+-		 * published: find the session by ports and re-key it rather
+-		 * than dropping the flow's RX. */
+ 		atomic_inc(&wifi_lo_cnt_hash_miss);
+-		if (th)
+-			lo = wifi_lo_find_by_port(th->dest, th->source);
+-		if (!lo) {
+-			atomic_inc(&wifi_lo_cnt_rx_drop);
+-			wifi_lo_dbg_rl("RX DROP no session hash=%u %u->%u\n", hash,
+-				       th ? ntohs(th->source) : 0,
+-				       th ? ntohs(th->dest) : 0);
+-			rcu_read_unlock();
+-			goto free;
+-		}
+-		atomic_inc(&wifi_lo_cnt_port_hit);
+-		wifi_lo_dbg_rl("RX hash miss hash=%u recovered by port lport=%u rport=%u old_hash=%u\n",
+-			       hash, ntohs(lo->lport), ntohs(lo->rport),
+-			       READ_ONCE(lo->hash));
+-		if (hash)
+-			wifi_lo_hash_rekey(lo, hash);
++		atomic_inc(&wifi_lo_cnt_rx_drop);
++		wifi_lo_dbg_rl("RX DROP no session hash=%u %u->%u\n", hash,
++			       th ? ntohs(th->source) : 0,
++			       th ? ntohs(th->dest) : 0);
++		rcu_read_unlock();
 +		/* Only a session can deliver a frame of this entry. */
 +		arht_general_offload_unbind(hash, PPE_UDF_LOCAL_IN_NS, 0, 0);
- 		goto free;
++		goto free;
  	}
  
-@@ -615,24 +645,6 @@ static int wifi_lo_prepare_gro(struct sk
- 
- 	skb->ip_summed = CHECKSUM_UNNECESSARY;
- 
--	/* LRO super-packet fixup (user note): we always come in here with
--	 * LRO enabled, skb->len > MTU, and skb->data pointing at the IP
--	 * header. Directly restamp the length -- no ntohs/compare needed.
--	 * TCP checksum is skipped via CHECKSUM_UNNECESSARY (the driver's
--	 * LRO aggregator already validated per-segment TCP csums during
--	 * merging). */
--	if (likely(!ipv6)) {
--		struct iphdr *iph = (struct iphdr *)skb->data;
--
--		iph->tot_len = htons(skb->len);
--		iph->check   = 0;
--		iph->check   = ip_fast_csum((void *)iph, iph->ihl);
--	} else {
--		struct ipv6hdr *ip6h = (struct ipv6hdr *)skb->data;
--
--		ip6h->payload_len = htons(skb->len - sizeof(*ip6h));
--	}
--
- 	return 1;
- 
- free:
-@@ -708,6 +720,7 @@ static void wifi_lo_timeout(struct timer
+ 	/* (5) lock-free: mark-once via test_and_set_bit. */
+@@ -815,6 +784,7 @@ static void wifi_lo_timeout(struct timer
  	struct dst_entry *dst_to_release = NULL;
  	struct sock *sk_to_release = NULL;
  	bool difc_active = false;
@@ -226,7 +267,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	spin_lock_bh(&wifi_lo_lock);
  	if (time_before(jiffies, e->last_tx + WIFI_LO_EXPIRE_TIME)) {
-@@ -749,10 +762,18 @@ static void wifi_lo_timeout(struct timer
+@@ -863,10 +833,18 @@ static void wifi_lo_timeout(struct timer
  
  	clear_bit(WIFI_LO_F_IS_WIFI, &e->flags);
  	clear_bit(WIFI_LO_F_VALID,   &e->flags);
@@ -245,7 +286,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (atomic_dec_return(&wifi_lo_active_num) == 0)
  		schedule_work(&wifi_lo_active_sync);	/* flip key -> off */
  
-@@ -797,6 +818,12 @@ static void wifi_lo_add_ety(struct sk_bu
+@@ -911,6 +889,12 @@ static void wifi_lo_add_ety(struct sk_bu
  		dst_hold(dst);
  
  	spin_lock_bh(&wifi_lo_lock);
@@ -258,7 +299,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < WIFI_LO_MAX_NUM; i++) {
  		lo = &wifi_lo_ety[i];
  		/* Skip both live slots and slots whose previous occupant is
-@@ -834,6 +861,7 @@ static void wifi_lo_add_ety(struct sk_bu
+@@ -948,6 +932,7 @@ static void wifi_lo_add_ety(struct sk_bu
  		added = true;
  		break;
  	}
@@ -266,7 +307,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	spin_unlock_bh(&wifi_lo_lock);
  
  	if (!added) {
-@@ -891,14 +919,16 @@ static unsigned int wifi_lo_nf_hook_loca
+@@ -1007,14 +992,16 @@ static unsigned int wifi_lo_nf_hook_loca
  
  	/*
  	 * Resolve the true ingress netdev for this packet:
@@ -288,7 +329,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  		if (dev)
  			wifi_lo_publish_ingress_dev(lo, dev);
-@@ -911,12 +941,24 @@ static unsigned int wifi_lo_nf_hook_loca
+@@ -1027,12 +1014,24 @@ static unsigned int wifi_lo_nf_hook_loca
  		return NF_ACCEPT;
  	}
  
@@ -314,7 +355,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	rcu_read_unlock();
  
  	return NF_ACCEPT;
-@@ -978,6 +1020,8 @@ static unsigned int wifi_lo_nf_hook_loca
+@@ -1094,6 +1093,8 @@ static unsigned int wifi_lo_nf_hook_loca
  			return NF_STOLEN;
  		}
  		rcu_read_unlock();

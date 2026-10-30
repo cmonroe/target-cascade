@@ -346,7 +346,52 @@ static struct net_device* arht_get_vlandev(struct sk_buff* skb)
 	return dev;
 }
 
-static int airoha_check_flood_packet(struct sk_buff *skb, u16 vid, u32 tag)
+/*
+ * VID the bridge used as the FDB key for this frame.
+ *
+ * br_allowed_ingress() keys the FDB with VID 0 *only* while the bridge has
+ * VLAN filtering disabled.  Note that a port still carries br->default_pvid
+ * (1) even in that mode -- nbp_vlan_init() installs it regardless of the
+ * filtering flag -- so br_vlan_get_pvid_rcu() must never be used
+ * unconditionally or every flat (non-VLAN-aware) bridge breaks.
+ *
+ * With filtering enabled the key is the frame's own VID when it egresses
+ * tagged, otherwise the egress port's PVID.  At ndo_start_xmit the tag is
+ * already in-band: the GDM netdev does not advertise NETIF_F_HW_VLAN_CTAG_TX
+ * (AIROHA_HW_FEATURES), so the stack pushed it before calling us.
+ *
+ * A tag in the frame is only the bridge's VID when the *bridge port* is the
+ * device the tag was pushed for, which is why the caller must tell us with
+ * tag_is_bridge_vid.  If the bridge port is an 8021q sub-device (eth1.100)
+ * the tag was pushed by the 8021q layer *below* the bridge: the bridge saw
+ * the frame untagged and keyed the FDB by the sub-device's PVID, not by the
+ * tag.  Reading the tag there would miss on every lookup.
+ *
+ * Returns the VID, or a negative errno when the port is neither a bridge port nor a bridge master (the
+ * caller then treats it as "not a known destination").
+ *
+ * Must be called under rcu_read_lock().  port_dev may be NULL when the caller
+ * only has a bridge master; the frame is then always tagged.
+ */
+static int airoha_fdb_vid(const struct net_bridge *br,
+			  const struct net_device *port_dev,
+			  struct sk_buff *skb, bool tag_is_bridge_vid)
+{
+	u16 vid = 0;
+
+	if (!br || !br_opt_get(br, BROPT_VLAN_ENABLED))
+		return 0;
+
+	if (tag_is_bridge_vid && arht_vlan_exist(skb))
+		return ntohs(vlan_eth_hdr(skb)->h_vlan_TCI) & VLAN_VID_MASK;
+
+	if (port_dev && br_vlan_get_pvid_rcu(port_dev, &vid))
+		return -ENOENT;	/* not a bridge port/master: do not fall back to VID 0 */
+
+	return vid;
+}
+
+static int airoha_check_flood_packet(struct sk_buff *skb, u32 tag)
 {
 	struct net_bridge *br;
 	struct net_device *dev = NULL, *tmp_dev = NULL;
@@ -354,6 +399,11 @@ static int airoha_check_flood_packet(struct sk_buff *skb, u16 vid, u32 tag)
 	struct net_bridge_fdb_entry *f;
 	unsigned char *addr;
 	int port_idx = 1;
+	/* set when an 8021q sub-device, not the physical/DSA port, is the
+	 * bridge port -- the in-band tag is then NOT the bridge's FDB key.
+	 */
+	bool port_is_vlandev = false;
+	int vid;
 
 	//transparent mode is for single port, no need check flood
 	if(packet_is_transparent_mode)
@@ -391,7 +441,14 @@ static int airoha_check_flood_packet(struct sk_buff *skb, u16 vid, u32 tag)
 					struct net_bridge *br_tmp = netdev_priv(br_dev);
 					if (!br_tmp)
 						continue;
-					struct net_bridge_fdb_entry *f_tmp = br_fdb_find_rcu(br_tmp, addr, vid);
+					/* tagged, and no sub-device claimed the
+					 * tag: it is the only VLAN context we
+					 * have, so trust it.
+					 */
+					int vid_tmp = airoha_fdb_vid(br_tmp, NULL, skb, true);
+					struct net_bridge_fdb_entry *f_tmp =
+						vid_tmp < 0 ? NULL :
+						br_fdb_find_rcu(br_tmp, addr, vid_tmp);
 					if (f_tmp && f_tmp->dst) {
 						rcu_read_unlock();
 						return 1;
@@ -400,6 +457,7 @@ static int airoha_check_flood_packet(struct sk_buff *skb, u16 vid, u32 tag)
 				rcu_read_unlock();
 				return 0;
 			}
+			port_is_vlandev = true;
 			p = br_port_get_rcu(tmp_dev);
 			
 			if (!p || !p->dev){
@@ -420,7 +478,8 @@ static int airoha_check_flood_packet(struct sk_buff *skb, u16 vid, u32 tag)
 	addr = skb->data;
 	
 	rcu_read_lock();
-	f = br_fdb_find_rcu(br, addr, vid);
+	vid = airoha_fdb_vid(br, tmp_dev, skb, !port_is_vlandev);
+	f = vid < 0 ? NULL : br_fdb_find_rcu(br, addr, vid);
 	if (f && f->dst){
 		dev = f->dst->dev;
 	}	
@@ -1316,7 +1375,7 @@ static void airoha_ppe_pon_sfu_bind(struct airoha_ppe *ppe, struct airoha_foe_en
 {
 	if (!airoha_is_pon_point_to_point_mode(skb)) {
 		//if not point to ponit mode, need to check mac table in kernel
-	    if (!airoha_check_flood_packet(skb, 0, pinfo->stag)) {
+	    if (!airoha_check_flood_packet(skb, pinfo->stag)) {
 	        return;
 	    }
 	}
@@ -1353,6 +1412,7 @@ int arht_general_offload_bind(struct sk_buff * skb, unsigned short type)
 	struct airoha_foe_entry *hwe;
 	u32 data;
 	int ring;
+	bool rx_wlan = false;
 
 	foe_entry_idx = FOE_ENTRY_NUM(skb);
 	if ( foe_entry_idx >= glb_eth->soc->ppe_sram_etry_num || !skb->l4_hash || skb->sw_hash != false )
@@ -1367,6 +1427,26 @@ int arht_general_offload_bind(struct sk_buff * skb, unsigned short type)
 		goto unlock;
 
 	ptype = FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, hwe->ib1);
+	/*
+	* A LOCAL_IN_NS entry may be rebound through the normal PPE path.
+	* skb_iif is not guaranteed to identify the Wi-Fi device there, but
+	* the original Wi-Fi classification is retained in etype.
+	*/
+	switch (type) {
+		case PPE_PKT_TYPE_IPV4_HNAPT:
+		case PPE_PKT_TYPE_IPV4_ROUTE:
+			if (hwe->ipv4.l2.common.etype == PPE_UDF_LOCAL_IN_NS)
+		    	rx_wlan = true;
+		    break;
+		case PPE_PKT_TYPE_IPV6_ROUTE_3T:
+		case PPE_PKT_TYPE_IPV6_ROUTE_5T:
+		     if (hwe->ipv6.l2.etype == PPE_UDF_LOCAL_IN_NS)
+		         rx_wlan = true;
+		     break;
+		default:
+		     break;
+	}
+	
 	data = FIELD_PREP(AIROHA_FOE_SHAPER_ID, 0x7F);
 
 	ring = arht_general_offload_bind_ring(type, foe_entry_idx);
@@ -1410,7 +1490,10 @@ int arht_general_offload_bind(struct sk_buff * skb, unsigned short type)
 		airoha_set_ppe_mac(hwe,skb->dev,mac_h+6,mac_h,0);
 	}
 
-	airoha_ppe_foe_commit_entry_ptr(glb_eth->ppe, hwe, foe_entry_idx, 0);
+	if(type == PPE_UDF_LOCAL_IN_NS)
+		rx_wlan = true;
+
+	airoha_ppe_foe_commit_entry_ptr(glb_eth->ppe, hwe, foe_entry_idx, rx_wlan);
 
 unlock:	
 	spin_unlock_bh(&ppe_lock);
@@ -1617,7 +1700,7 @@ int airoha_ppe_tx_handler
 	}
 
 	//not flood packet, for bridge wan mode
-	if (airoha_check_flood_packet(skb, 0, pinfo->stag)) {
+	if (airoha_check_flood_packet(skb, pinfo->stag)) {
         airoha_ppe_general_bind(glb_eth->ppe, hwe, skb, pinfo, fport);
 		spin_unlock_bh(&ppe_lock);
 		return 1;
@@ -2373,6 +2456,7 @@ static int airoha_ppe_clean_entry_by_port(u16 src_port, u16 dest_port)
     u16 sp1 = 0, dp1 = 0, sp2 = 0, dp2 = 0;
     bool matched = false;
 	int delete_count = 0;
+	int matched_count = 0;
 
     if (src_port == 0 && dest_port == 0){
         return -EINVAL;
@@ -2428,19 +2512,27 @@ static int airoha_ppe_clean_entry_by_port(u16 src_port, u16 dest_port)
 
         /* Check if any extracted port matches the target port(s) */
         matched = false;
-        if (dest_port != 0) {
-            if (dp1 == dest_port || dp2 == dest_port)
-                matched = true;
-        }
-        if (src_port != 0) {
-            if (sp1 == src_port || sp2 == src_port)
-                matched = true;
+        if (src_port != 0 && dest_port != 0) {
+            matched = (sp1 == src_port && dp1 == dest_port) ||
+                      (sp1 == dest_port && dp1 == src_port) ||
+                      (sp2 == src_port && dp2 == dest_port) ||
+                      (sp2 == dest_port && dp2 == src_port);
+        } else {
+            if (dest_port != 0) {
+                if (dp1 == dest_port || dp2 == dest_port)
+                    matched = true;
+            }
+            if (src_port != 0) {
+                if (sp1 == src_port || sp2 == src_port)
+                    matched = true;
+            }
         }
 
         if (!matched) {
             continue;
         }
 
+        matched_count++;
         if (airoha_debug_level > 0)
         {
 			printk("clean_entry_by_port: entry(%u), ptype=%u, orig[sp=%u, dp=%u], new[sp=%u, dp=%u]\n",
@@ -2456,6 +2548,11 @@ static int airoha_ppe_clean_entry_by_port(u16 src_port, u16 dest_port)
         airoha_ppe_delete_entry(glb_eth->ppe, foe_entry, idx);
         spin_unlock_bh(&ppe_lock);
     }
+	if (airoha_debug_level > 0)
+    {
+		printk("clean_entry_by_port: req[sp=%u dp=%u] deleted=%d ct_deleted=%d\n",
+            src_port, dest_port, matched_count, delete_count);
+	}
 
     return 0;
 }
@@ -2927,13 +3024,8 @@ void airoha_ppe_foe_flow_update_pon_offload(struct airoha_ppe *ppe, struct sk_bu
 	struct ethhdr* eth = NULL;
 	int dscp=0;
 	 
-	/* PON offload path  flow_table_enable is initialized to 1 because
-	* airoha_ppe_tx_handler() is not applicable here (packets on this
-	* path are already in BIND state, not UNBIND_RATE_REACHED).
-	* The fallback to airoha_ppe_tx_handler() caused a race condition
-	* during reboot when flow table entry was not yet populated.
-	*/
-	int flow_table_enable = 1;
+	
+	int flow_table_enable = 0;
 	
 	AIROHA_LOG(AIROHA_DEBUG_LEVEL_INFO, "hash at qdma_wan_tx: %u\n", hash);
 	if ( !is_Valid_Foe_Entry(skb) ) {
@@ -2956,8 +3048,8 @@ void airoha_ppe_foe_flow_update_pon_offload(struct airoha_ppe *ppe, struct sk_bu
 	hlist_for_each_entry_safe(e, n, &ppe->foe_flow[index], list) {
 		if (airoha_ppe_foe_compare_entry(e, hwe)) {
 			
-			/*remove flow_table_enable = 1 in loop because it will be dead code if the default is 1 already*/
-			//flow_table_enable = 1;
+			
+			flow_table_enable = 1;
 			
 			if(e->tx_modified){
 				goto unlock;
@@ -3058,9 +3150,8 @@ void airoha_ppe_foe_flow_update_pon_offload(struct airoha_ppe *ppe, struct sk_bu
 unlock:
 	spin_unlock_bh(&ppe_lock);
 
-	/* This block is intentionally kept for symmetry but will not be
-     * triggered since flow_table_enable is always 1 in this function. */
-	if(flow_table_enable == 0)
+	/* Fallback binds local-out flows; skip it unti PPE is read (eth->npu)*/
+	if(flow_table_enable == 0 && rcu_access_pointer(ppe->eth->npu))
 	{
 		airoha_ppe_tx_handler(skb, pinfo, 2);
 	}

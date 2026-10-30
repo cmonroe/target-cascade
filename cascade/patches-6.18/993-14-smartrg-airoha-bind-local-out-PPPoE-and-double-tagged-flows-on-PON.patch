@@ -16,11 +16,16 @@ VLAN layer count. The DSCP and the collision check read the IP
 header behind a PPPoE header. The bind writes the session in full,
 because a reused entry holds the session of its last flow.
 
+The 2026-10-25 feed calls the bind handler of the PON transmit path
+again for any flow without a flow table entry, once the NPU is up.
+This patch keeps that call to local-out flows and keeps the NPU check.
+It removes the flow_table_enable flag, which nothing else reads.
+
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  drivers/net/ethernet/airoha/arht_dp_api.c |   10 +++
- drivers/net/ethernet/airoha/arht_ppe.c    |   56 +++++++++++++++-----
- 2 files changed, 52 insertions(+), 14 deletions(-)
+ drivers/net/ethernet/airoha/arht_ppe.c    |   58 +++++++++++++++-----
+ 2 files changed, 53 insertions(+), 15 deletions(-)
 
 --- a/drivers/net/ethernet/airoha/arht_ppe.c
 +++ b/drivers/net/ethernet/airoha/arht_ppe.c
@@ -69,7 +74,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (IS_IPV6_GRP(foe_entry))
  		{
  			// Check IPv6 5-tuple route
-@@ -946,8 +959,7 @@ int airoha_set_ppe_mac(struct airoha_foe
+@@ -989,8 +1002,7 @@ int airoha_set_ppe_mac(struct airoha_foe
  		mac_info = (struct airoha_foe_mac_info *)l2;
  		l2->src_mac_hi = get_unaligned_be32(src_mac);
  		mac_info->src_mac_lo = get_unaligned_be16(src_mac + 4);
@@ -79,7 +84,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	} else {
  		if((dev != NULL) && (airoha_is_bridge_packet(dev,src_mac) == true)) {
  			set_ppe_entry_smac_index(foe_entry, PPE_PKT_TYPE_IPV6_ROUTE_5T, 0x10);
-@@ -961,8 +973,9 @@ int airoha_set_ppe_mac(struct airoha_foe
+@@ -1004,8 +1016,9 @@ int airoha_set_ppe_mac(struct airoha_foe
  				printk("smac: find and update shrink table failed!\n");
  			}
  		}
@@ -91,7 +96,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		
  	}	
  	AIROHA_LOG(AIROHA_DEBUG_LEVEL_WARN, "%s:%d  type:%d / smac_id:%d\n",
-@@ -1181,6 +1194,8 @@ static bool arht_ppe_l4s_apply(struct ai
+@@ -1224,6 +1237,8 @@ static bool arht_ppe_l4s_apply(struct ai
  	return true;
  }
  
@@ -100,7 +105,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void airoha_ppe_general_bind(struct airoha_ppe *ppe, struct airoha_foe_entry *hwe,
  	struct sk_buff *skb, struct port_info *pinfo, u8 fport)
  {
-@@ -1193,6 +1208,7 @@ static void airoha_ppe_general_bind(stru
+@@ -1236,6 +1251,7 @@ static void airoha_ppe_general_bind(stru
  	u32 hash = FOE_ENTRY_NUM(skb);
  	int rx_wlan = 0;
  	struct net_device *ori_dev = NULL;
@@ -108,7 +113,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if(FIELD_GET(AIROHA_FOE_IB1_BIND_STATE, hwe->ib1) == AIROHA_FOE_STATE_BIND)
  		return;
-@@ -1210,6 +1226,7 @@ static void airoha_ppe_general_bind(stru
+@@ -1253,6 +1269,7 @@ static void airoha_ppe_general_bind(stru
  	    return;
  	}
  	airoha_ppe_foe_get_vlan_vpm(skb, &vpm);
@@ -116,7 +121,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if(packet_hash_collision_check(skb, hwe, vn) < 0)
  		return;
-@@ -1249,6 +1266,8 @@ static void airoha_ppe_general_bind(stru
+@@ -1292,6 +1309,8 @@ static void airoha_ppe_general_bind(stru
  				AIROHA_FOE_IB1_BIND_STATE);
  	ib1 |= FIELD_PREP(AIROHA_FOE_IB1_BIND_VLAN_LAYER, vn) | 
  					FIELD_PREP(AIROHA_FOE_IB1_BIND_VPM, vpm) |
@@ -125,7 +130,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  					FIELD_PREP(AIROHA_FOE_IB1_BIND_TIMESTAMP, ts) | 
  					FIELD_PREP(AIROHA_FOE_IB1_BIND_STATE, AIROHA_FOE_STATE_BIND);
  	
-@@ -1328,7 +1347,7 @@ static void airoha_ppe_general_bind(stru
+@@ -1371,7 +1390,7 @@ static void airoha_ppe_general_bind(stru
  		l2->vlan1 = vid1;
  		l2->vlan2 = vid2;
  	}
@@ -134,7 +139,23 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	arht_set_ppe_lanif(skb,hash);
  
-@@ -2914,9 +2933,18 @@ void airoha_ppe_foe_flow_update_pon_offl
+@@ -2930,7 +2949,6 @@ void airoha_ppe_foe_flow_update_pon_offl
+ 	int dscp=0;
+ 	 
+ 	
+-	int flow_table_enable = 0;
+ 	
+ 	AIROHA_LOG(AIROHA_DEBUG_LEVEL_INFO, "hash at qdma_wan_tx: %u\n", hash);
+ 	if ( !is_Valid_Foe_Entry(skb) ) {
+@@ -2954,7 +2972,6 @@ void airoha_ppe_foe_flow_update_pon_offl
+ 		if (airoha_ppe_foe_compare_entry(e, hwe)) {
+ 			
+ 			
+-			flow_table_enable = 1;
+ 			
+ 			if(e->tx_modified){
+ 				goto unlock;
+@@ -2977,9 +2994,18 @@ void airoha_ppe_foe_flow_update_pon_offl
  						((AIROHA_NUM_QOS_QUEUES - 1) - ((pinfo->txq) % AIROHA_NUM_QOS_QUEUES))) |
  	       			FIELD_PREP(AIROHA_FOE_SHAPER_ID, meter0_idx);
  
@@ -156,18 +177,18 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			switch (type) {
  				case PPE_PKT_TYPE_IPV4_ROUTE:
  				case PPE_PKT_TYPE_IPV4_HNAPT:
-@@ -2992,9 +3020,11 @@ void airoha_ppe_foe_flow_update_pon_offl
+@@ -3055,8 +3081,12 @@ void airoha_ppe_foe_flow_update_pon_offl
  unlock:
  	spin_unlock_bh(&ppe_lock);
  
--	/* This block is intentionally kept for symmetry but will not be
--     * triggered since flow_table_enable is always 1 in this function. */
--	if(flow_table_enable == 0)
-+	/* The note at the top does not hold for a local-out flow: it has no
-+	 * flow table entry, and only this handler binds it. The handler
-+	 * binds only an unbound entry, so a bound flow is safe.
+-	/* Fallback binds local-out flows; skip it unti PPE is read (eth->npu)*/
+-	if(flow_table_enable == 0 && rcu_access_pointer(ppe->eth->npu))
++	/* Only a local-out flow binds here: it has no flow table entry, and
++	 * only this handler binds it. A forwarded flow binds through its flow
++	 * table entry. The handler binds only an unbound entry, so a bound
++	 * flow is safe. Skip it until the PPE is ready (eth->npu).
 +	 */
-+	if(flow_table_enable == 0 || airoha_is_local_out(skb))
++	if(airoha_is_local_out(skb) && rcu_access_pointer(ppe->eth->npu))
  	{
  		airoha_ppe_tx_handler(skb, pinfo, 2);
  	}

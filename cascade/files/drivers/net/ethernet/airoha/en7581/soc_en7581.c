@@ -3,6 +3,7 @@
 #include "../airoha_regs.h"
 #include "../airoha_eth.h"
 #include "../arht_dp_api.h"
+#include "../arht_fe.h"
 #include "soc_en7581.h"
 
 unsigned int en7581_get_fe_fport(struct sk_buff *skb, struct net_device *dev, u32 portid)
@@ -47,6 +48,17 @@ void an7581_qdma_regs_setting(struct airoha_qdma *qdma, struct airoha_eth *eth)
 		val = (FIELD_PREP(EGRESS_RATE_METER_WINDOW_SZ_MASK, 1) | FIELD_PREP(EGRESS_RATE_METER_TIMESLICE_MASK, 0x740));
 		airoha_qdma_rmw(qdma, REG_EGRESS_RATE_METER_CFG, mask, val);
 	}
+	else
+	{
+		/* WAN QDMA (id 1):  equal rate off.
+                 *(200us x 20 =4ms). Upstream init_qos leaves the 63ms window 
+                 * (0x1f x 0x7ff), which collapses local-in/out.
+                 */
+		mask = (EGRESS_RATE_METER_EQ_RATE_EN_MASK | EGRESS_RATE_METER_WINDOW_SZ_MASK | EGRESS_RATE_METER_TIMESLICE_MASK);
+		val = (FIELD_PREP(EGRESS_RATE_METER_WINDOW_SZ_MASK, 20) | FIELD_PREP(EGRESS_RATE_METER_TIMESLICE_MASK, 200));
+		airoha_qdma_rmw(qdma, REG_EGRESS_RATE_METER_CFG, mask, val);
+	}
+
 
 	/* Congestion thresholds for the SRAM (fast) hw-forward TX queue. Left at
 	 * the reset default these trip early and drop at CDM hw-forward ingress
@@ -76,6 +88,7 @@ void an7581_fe_regs_setting(struct airoha_eth *eth)
 	airoha_fe_set(eth, REG_FAQ_CFG(2), FAQ_EN_MASK);
 	//set qbi fttr chn disable
 	airoha_fe_wr(eth, REG_QBI_FTTR_CHANNEL_CFG, 0);
+	airoha_fe_oq_monitor_init(eth);
 
 	return;
 }

@@ -134,6 +134,23 @@ static unsigned int wifi_lo_lan_mac_ready;	/* 0 -> not populated; 1 -> populated
  */
 static bool wifi_lo_wifi_only = true;
 
+static bool wifi_lo_debug = false;
+static atomic_t wifi_lo_cnt_hash_miss = ATOMIC_INIT(0);	/* RX: FOE hash not in table */
+static atomic_t wifi_lo_cnt_port_hit = ATOMIC_INIT(0);	/* RX: recovered via (lport,rport) */
+static atomic_t wifi_lo_cnt_rx_drop = ATOMIC_INIT(0);	/* RX: no session at all, dropped */
+static atomic_t wifi_lo_cnt_wrong = ATOMIC_INIT(0);	/* RX: hash hit a session with other ports */
+static atomic_t wifi_lo_cnt_rehash = ATOMIC_INIT(0);	/* session FOE hash moved */
+static atomic_t wifi_lo_cnt_expire = ATOMIC_INIT(0);	/* sessions aged out */
+
+#define wifi_lo_dbg(fmt, ...) do {					\
+	if (READ_ONCE(wifi_lo_debug))					\
+		pr_info("wifi_lo: " fmt, ##__VA_ARGS__);		\
+} while (0)
+#define wifi_lo_dbg_rl(fmt, ...) do {					\
+	if (READ_ONCE(wifi_lo_debug))					\
+		pr_info_ratelimited("wifi_lo: " fmt, ##__VA_ARGS__);	\
+} while (0)
+
 /*
  * -------------------------------------------------------------------------
  *   LRO aggregation-num register save/restore
@@ -342,6 +359,7 @@ static struct net_device *wifi_lo_bridge_port(struct sk_buff *skb)
 	struct net_bridge_fdb_entry *f;
 	struct net_bridge *br;
 	struct net_device *dev = NULL;
+    u16 vid=0;
 
 	if (!skb->dev || !netif_is_bridge_master(skb->dev) ||
 	    !skb_mac_header_was_set(skb))
@@ -350,7 +368,24 @@ static struct net_device *wifi_lo_bridge_port(struct sk_buff *skb)
 	br = netdev_priv(skb->dev);
 
 	rcu_read_lock();
-	f = br_fdb_find_rcu(br, eth_hdr(skb)->h_source, 0);
+	/* The FDB is keyed by VID.  0 is correct only while the bridge is not
+	 * VLAN filtering; with filtering on, use the VLAN this frame arrived
+	 * on.  At LOCAL_IN the bridge has already consumed an untagged-egress
+	 * tag, so fall back to the bridge's own PVID in that case.
+	 *
+	 * NOTE: the true ingress VID is not recoverable from the skb here, so
+	 * this assumes the bridge-self PVID matches the port VLAN -- correct
+	 * for the single-VLAN bridges we support, and in no case worse than
+	 * the hardcoded 0 it replaces.
+	 */
+	if (br_opt_get(br, BROPT_VLAN_ENABLED)) {
+		if (skb_vlan_tag_present(skb))
+			vid = skb_vlan_tag_get_id(skb);
+		else if (br_vlan_get_pvid_rcu(skb->dev, &vid))
+			vid = 0;
+	}
+
+	f = br_fdb_find_rcu(br, eth_hdr(skb)->h_source, vid);
 	if (f) {
 		const struct net_bridge_port *dst = READ_ONCE(f->dst);
 
@@ -386,7 +421,12 @@ static inline u32 wifi_lo_port_key(u16 lport, u16 rport)
 	return ((u32)lport << 16) | (u32)rport;
 }
 
-static struct wifi_lo *wifi_lo_find_by_hash(u16 hash)
+/*
+ * @th: TCP header of the inbound packet, or NULL. When given, a session
+ * whose ports don't match the packet is skipped: a FOE index can be
+ * reused by a new flow while a stale session still holds it.
+ */
+static struct wifi_lo *wifi_lo_find_by_hash(u16 hash, const struct tcphdr *th)
 {
 	struct wifi_lo *lo;
 
@@ -402,6 +442,13 @@ static struct wifi_lo *wifi_lo_find_by_hash(u16 hash)
 			continue;
 		if (READ_ONCE(lo->hash) != hash)
 			continue;
+		if (th && (th->dest != lo->lport || th->source != lo->rport)) {
+			atomic_inc(&wifi_lo_cnt_wrong);
+			wifi_lo_dbg_rl("RX WRONG MATCH hash=%u pkt %u->%u session lport=%u rport=%u\n",
+				       hash, ntohs(th->source), ntohs(th->dest),
+				       ntohs(lo->lport), ntohs(lo->rport));
+			continue;
+		}
 		return lo;
 	}
 	return NULL;
@@ -621,6 +668,61 @@ static const u8 *wifi_lo_get_lan_mac(void)
  */
 
 /*
+ * Force-CPU RX skb: skb->data sits at the IP header. Return the TCP header
+ * only if it lies fully inside the linear area.
+ */
+static struct tcphdr *wifi_lo_rx_tcp_header(struct sk_buff *skb, bool ipv6)
+{
+	unsigned int l3len;
+
+	if (ipv6) {
+		struct ipv6hdr *ip6h = (struct ipv6hdr *)skb->data;
+
+		l3len = sizeof(*ip6h);
+		if (skb_headlen(skb) < l3len + sizeof(struct tcphdr) ||
+		    ip6h->nexthdr != IPPROTO_TCP)
+			return NULL;
+	} else {
+		struct iphdr *iph = (struct iphdr *)skb->data;
+
+		if (skb_headlen(skb) < sizeof(*iph))
+			return NULL;
+		l3len = iph->ihl * 4;
+		if (iph->ihl < 5 || iph->protocol != IPPROTO_TCP ||
+		    skb_headlen(skb) < l3len + sizeof(struct tcphdr))
+			return NULL;
+	}
+	return (struct tcphdr *)(skb->data + l3len);
+}
+
+/*
+ * Move a live session to the FOE index its bound entry now uses. Needed
+ * when the PPE entry was cleared and the flow rebound elsewhere; with a
+ * publish-once hash every force-CPU packet of the flow would miss.
+ * NOTE: del + re-add of the same node without a grace period can make a
+ * concurrent reader of the old bucket stop early; that reader just takes
+ * the port fallback in wifi_lo_prepare_gro, nothing is lost.
+ */
+static void wifi_lo_hash_rekey(struct wifi_lo *lo, u16 new_hash)
+{
+	u16 old_hash;
+
+	spin_lock_bh(&wifi_lo_lock);
+	old_hash = lo->hash;
+	if (test_bit(WIFI_LO_F_VALID, &lo->flags) && old_hash != new_hash) {
+		if (old_hash)
+			hash_del_rcu(&lo->hash_node);
+		WRITE_ONCE(lo->hash, new_hash);
+		hash_add_rcu(wifi_lo_hash_ht, &lo->hash_node, new_hash);
+		atomic_inc(&wifi_lo_cnt_rehash);
+		wifi_lo_dbg_rl("rehash lport=%u rport=%u hash %u -> %u\n",
+			       ntohs(lo->lport), ntohs(lo->rport),
+			       old_hash, new_hash);
+	}
+	spin_unlock_bh(&wifi_lo_lock);
+}
+
+/*
  * wifi_lo_prepare_gro - prepare skb for napi_gro_receive delivery.
  *
  * Return value semantics (contract with airoha_receive_hook):
@@ -634,17 +736,40 @@ static int wifi_lo_prepare_gro(struct sk_buff *skb, bool ipv6)
 	struct wifi_lo *lo;
 	struct net_device *dev;
 	struct sock *sk;
+	struct tcphdr *th;
+	u16 hash;
 
 	if (unlikely(!skb_mac_header_was_set(skb)))
 		goto free;
 
+	hash = FOE_ENTRY_NUM(skb);
+	th = wifi_lo_rx_tcp_header(skb, ipv6);
+
 	/* Single RCU section covers the table lookup, the skip_copy set,
 	 * and the dev capture. (12) */
 	rcu_read_lock();
-	lo = wifi_lo_find_by_hash(FOE_ENTRY_NUM(skb));
+	lo = wifi_lo_find_by_hash(hash, th);
 	if (unlikely(!lo)) {
-		rcu_read_unlock();
-		goto free;
+		/* FOE index moved (entry cleared + rebound) or never got
+		 * published: find the session by ports and re-key it rather
+		 * than dropping the flow's RX. */
+		atomic_inc(&wifi_lo_cnt_hash_miss);
+		if (th)
+			lo = wifi_lo_find_by_port(th->dest, th->source);
+		if (!lo) {
+			atomic_inc(&wifi_lo_cnt_rx_drop);
+			wifi_lo_dbg_rl("RX DROP no session hash=%u %u->%u\n", hash,
+				       th ? ntohs(th->source) : 0,
+				       th ? ntohs(th->dest) : 0);
+			rcu_read_unlock();
+			goto free;
+		}
+		atomic_inc(&wifi_lo_cnt_port_hit);
+		wifi_lo_dbg_rl("RX hash miss hash=%u recovered by port lport=%u rport=%u old_hash=%u\n",
+			       hash, ntohs(lo->lport), ntohs(lo->rport),
+			       READ_ONCE(lo->hash));
+		if (hash)
+			wifi_lo_hash_rekey(lo, hash);
 	}
 
 	/* (5) lock-free: mark-once via test_and_set_bit. */
@@ -670,24 +795,6 @@ static int wifi_lo_prepare_gro(struct sk_buff *skb, bool ipv6)
 		skb->protocol = htons(ETH_P_IP);
 
 	skb->ip_summed = CHECKSUM_UNNECESSARY;
-
-	/* LRO super-packet fixup (user note): we always come in here with
-	 * LRO enabled, skb->len > MTU, and skb->data pointing at the IP
-	 * header. Directly restamp the length -- no ntohs/compare needed.
-	 * TCP checksum is skipped via CHECKSUM_UNNECESSARY (the driver's
-	 * LRO aggregator already validated per-segment TCP csums during
-	 * merging). */
-	if (likely(!ipv6)) {
-		struct iphdr *iph = (struct iphdr *)skb->data;
-
-		iph->tot_len = htons(skb->len);
-		iph->check   = 0;
-		iph->check   = ip_fast_csum((void *)iph, iph->ihl);
-	} else {
-		struct ipv6hdr *ip6h = (struct ipv6hdr *)skb->data;
-
-		ip6h->payload_len = htons(skb->len - sizeof(*ip6h));
-	}
 
 	return 1;
 
@@ -779,6 +886,13 @@ static void wifi_lo_timeout(struct timer_list *arg)
 	    sock_in_use_fn(ntohs(e->rport), ntohs(e->lport)))
 		difc_active = true;
 	rcu_read_unlock();
+
+	atomic_inc(&wifi_lo_cnt_expire);
+	wifi_lo_dbg("expire slot=%td lport=%u rport=%u hash=%u idle=%ums difc=%d active=%d -> ppe clean(%u,%u)\n",
+		    e - wifi_lo_ety, ntohs(e->lport), ntohs(e->rport), e->hash,
+		    jiffies_to_msecs(jiffies - e->last_tx), difc_active,
+		    atomic_read(&wifi_lo_active_num),
+		    ntohs(e->rport), ntohs(e->lport));
 
 	if (e->sk) {
 		if (!difc_active)
@@ -912,9 +1026,9 @@ static void wifi_lo_add_ety(struct sk_buff *skb, struct tcphdr *th)
 
 	wifi_lo_active_inc();
 
-	/* pr_info_ratelimited("wifi_lo: add_ety lport=%u rport=%u comm=%s\n",
-	                    ntohs(th->source), ntohs(th->dest),
-	                    current->comm); */
+	wifi_lo_dbg("add slot=%d lport=%u rport=%u sk=%d comm=%s active=%d\n",
+		    i, ntohs(th->source), ntohs(th->dest), sk ? 1 : 0,
+		    current->comm, atomic_read(&wifi_lo_active_num));
 }
 
 /*
@@ -925,8 +1039,10 @@ static void wifi_lo_hash_publish(struct wifi_lo *lo, u16 new_hash)
 {
 	spin_lock_bh(&wifi_lo_lock);
 	if (test_bit(WIFI_LO_F_VALID, &lo->flags) && lo->hash == 0) {
-		lo->hash = new_hash;
+		WRITE_ONCE(lo->hash, new_hash);
 		hash_add_rcu(wifi_lo_hash_ht, &lo->hash_node, new_hash);
+		wifi_lo_dbg("publish lport=%u rport=%u hash=%u\n",
+			    ntohs(lo->lport), ntohs(lo->rport), new_hash);
 	}
 	spin_unlock_bh(&wifi_lo_lock);
 }
@@ -1110,6 +1226,14 @@ static ssize_t wifi_lo_proc_read(struct file *file, char __user *buf,
 	       lro_agg_num, LRO_AGG_NUM_DEFAULT);
 	APPEND("wifi_only: %d\n", READ_ONCE(wifi_lo_wifi_only) ? 1 : 0);
 	APPEND("active_sessions: %d\n", atomic_read(&wifi_lo_active_num));
+	APPEND("debug: %d\n", READ_ONCE(wifi_lo_debug) ? 1 : 0);
+	APPEND("cnt: expire=%d rx_hash_miss=%d rx_port_hit=%d rx_drop=%d rx_wrong_match=%d rehash=%d\n",
+	       atomic_read(&wifi_lo_cnt_expire),
+	       atomic_read(&wifi_lo_cnt_hash_miss),
+	       atomic_read(&wifi_lo_cnt_port_hit),
+	       atomic_read(&wifi_lo_cnt_rx_drop),
+	       atomic_read(&wifi_lo_cnt_wrong),
+	       atomic_read(&wifi_lo_cnt_rehash));
 
 	APPEND("Apps: ");
 	rcu_read_lock();
@@ -1193,6 +1317,10 @@ static ssize_t wifi_lo_proc_write(struct file *file, const char __user *buf,
 			pr_info("wifi_lo: current wifi_only = %d\n",
 			        READ_ONCE(wifi_lo_wifi_only) ? 1 : 0);
 		}
+	} else if (!strcmp(cmd, "debug")) {
+		if (sscanf(str, "%31s %d", cmd, &val) == 2)
+			WRITE_ONCE(wifi_lo_debug, !!val);
+		pr_info("wifi_lo: debug = %d\n", READ_ONCE(wifi_lo_debug) ? 1 : 0);
 	} else {
 		/* "1 iperf3" / "0 iperf3" - add/del app to the trigger list */
 		val = 0;

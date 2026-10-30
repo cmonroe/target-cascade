@@ -41,6 +41,11 @@
 
 
 #define SKIP_COPY_MIN_BYTES	 1024
+/* NOTE: bulk-volume gate. iperf3's control socket (params/results JSON,
+ * read with exact-length recv()) is also marked but only ever carries a
+ * few KB; data streams pass this within milliseconds. Raise it if
+ * --get-server-output with very many streams ever exceeds it. */
+#define SKIP_COPY_MIN_RX_BYTES	 (4U << 20)
 
 /************************************************************************************************
 *				   E X T E R N A L     D A T A	 D E C L A R A T I O N S
@@ -164,6 +169,9 @@ static int kp_tcp_recvmsg_pre(struct kprobe *p, struct pt_regs *regs)
 	}
 
 	tp = tcp_sk(sk);
+	if (READ_ONCE(tp->bytes_received) < SKIP_COPY_MIN_RX_BYTES)
+		return 0;
+
 	rcv_nxt = READ_ONCE(tp->rcv_nxt);
 	copied_seq = READ_ONCE(tp->copied_seq);
 	if (before(copied_seq, rcv_nxt))

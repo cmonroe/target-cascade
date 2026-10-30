@@ -1,0 +1,145 @@
+From: monish.v <monish.v@airoha.com>
+Date: Tue, 22 Sep 2026 10:00:00 +0530
+Subject: [PATCH] airoha: npu: take the wlan packet pool sizes from the device
+ tree
+
+airoha_npu_wlan_init_memory() only passes the base address of the "pkt"
+and "tx-pkt" reserved memory regions to the NPU firmware. The firmware
+sizes both buffer ID pools from its own compile time constants, and the
+wlan driver hardcodes the tx token count, so shrinking either region in
+the device tree to give DRAM back to Linux makes the NPU hand out buffer
+IDs beyond the end of the region and corrupt whatever Linux put there.
+
+Make the device tree the single place both counts are written:
+
+  airoha,skb-num       - RX packet buffers in the "pkt" region
+  airoha,tx-token-num  - TX packet buffers in the "tx-pkt" region
+
+Both pools are arrays of fixed 2KB buffers indexed by buffer ID, so the
+DRAM a count needs is count * 2048. Reserved memory is claimed from the
+reserved-memory "reg" by early boot and cannot be grown from here, so
+compute the requirement and fail probe when the reservation is smaller
+rather than let the NPU run off the end of it. A device tree without the
+properties keeps the old behaviour: the count becomes whatever fits in
+the region.
+
+The RX count is sent to the firmware with the new
+WLAN_FUNC_SET_WAIT_PKT_BUF_NUM, which clamps its RX pool to it. The TX
+count needs no new message: the firmware already takes its tx token pool
+size from WLAN_FUNC_SET_WAIT_TOKEN_ID_SIZE, sent by the wlan driver. Both
+counts are kept in struct airoha_npu so the wlan driver can send
+tx_token_num there instead of its own constant.
+
+The command is appended to enum airoha_npu_wlan_set_cmd because the
+firmware matches WIFI_MAIL_Set_Wait_Func_t to it by ordinal; old firmware
+range-checks the function id and ignores anything it does not know.
+
+Signed-off-by: monish.v <monish.v@airoha.com>
+---
+--- a/drivers/net/ethernet/airoha/airoha_npu.c
++++ b/drivers/net/ethernet/airoha/airoha_npu.c
+@@ -485,6 +485,38 @@ static int airoha_npu_wlan_cmd_with_retr
+ 	return 0;
+ }
+ 
++static int airoha_npu_wlan_get_buf_num(struct airoha_npu *npu,
++				       const char *name, const char *propname,
++				       u32 *num)
++{
++	struct device *dev = npu->dev;
++	struct resource res;
++	u64 size;
++	int err;
++
++	err = of_reserved_mem_region_to_resource_byname(dev->of_node, name,
++							&res);
++	if (err)
++		return err;
++
++	if (of_property_read_u32(dev->of_node, propname, num))
++		*num = resource_size(&res) / NPU_PKT_BUF_SIZE;
++
++	size = (u64)*num * NPU_PKT_BUF_SIZE;
++	if (size > resource_size(&res)) {
++		dev_err(dev,
++			"%s = %u needs %llu bytes, \"%s\" reservation is %llu\n",
++			propname, *num, size, name,
++			(u64)resource_size(&res));
++		return -ENOSPC;
++	}
++
++	dev_info(dev, "%s: %u buffers, %llu of %llu bytes of \"%s\" used\n",
++		 propname, *num, size, (u64)resource_size(&res), name);
++
++	return 0;
++}
++
+ static int airoha_npu_wlan_init_memory(struct airoha_npu *npu)
+ {
+ 	enum airoha_npu_wlan_set_cmd cmd = WLAN_FUNC_SET_WAIT_NPU_BAND0_ONCPU;
+@@ -506,11 +538,34 @@ static int airoha_npu_wlan_init_memory(s
+ 	if (err)
+ 		return err;
+ 
++	err = airoha_npu_wlan_get_buf_num(npu, "pkt", "airoha,npu-skb-num",
++					  &npu->skb_num);
++	if (err)
++		return err;
++
++	cmd = WLAN_FUNC_SET_WAIT_PKT_BUF_NUM;
++	err = airoha_npu_wlan_cmd_with_retry(npu, 0, cmd, NULL, 1,
++					     &npu->skb_num);
++	if (err) {
++		dev_err(npu->dev, "firmware rejected %u rx packet buffers\n",
++			npu->skb_num);
++		return err;
++	}
++
+ 	cmd = WLAN_FUNC_SET_WAIT_TX_PKT_BUF_ADDR;
+ 	err = airoha_npu_wlan_cmd_with_retry(npu, 0, cmd, "tx-pkt", 0, NULL);
+ 	if (err)
+ 		return err;
+ 
++	/* No message for the tx count: the wlan driver hands tx_token_num to
++	 * the firmware itself as WLAN_FUNC_SET_WAIT_TOKEN_ID_SIZE.
++	 */
++	err = airoha_npu_wlan_get_buf_num(npu, "tx-pkt",
++					  "airoha,npu-tx-token-num",
++					  &npu->tx_token_num);
++	if (err)
++		return err;
++
+ 	if (of_property_match_string(npu->dev->of_node, "memory-region-names",
+ 				     "ba") >= 0) {
+ 		cmd = WLAN_FUNC_SET_WAIT_DRAM_BA_NODE_ADDR;
+--- a/drivers/net/ethernet/airoha/airoha_npu.h
++++ b/drivers/net/ethernet/airoha/airoha_npu.h
+@@ -61,6 +61,8 @@
+ #define INIT_COMPELET			0xCCCCCCCC
+ #define WLAN_MAX_STATS_SIZE		4408
+ 
++#define NPU_PKT_BUF_SIZE		2048
++
+ enum {
+ 	NPU_OP_SET = 1,
+ 	NPU_OP_SET_NO_WAIT,
+--- a/include/linux/soc/airoha/airoha_offload.h
++++ b/include/linux/soc/airoha/airoha_offload.h
+@@ -174,6 +174,7 @@ enum airoha_npu_wlan_set_cmd {
+ 	WLAN_FUNC_SET_WAIT_ARHT_CHIP_INFO,
+ 	WLAN_FUNC_SET_WAIT_TX_BUF_CHECK_ADDR,
+ 	WLAN_FUNC_SET_WAIT_TOKEN_ID_SIZE,
++	WLAN_FUNC_SET_WAIT_PKT_BUF_NUM,
+ };
+ 
+ enum airoha_npu_wlan_get_cmd {
+@@ -207,6 +208,9 @@ struct airoha_npu {
+ 
+ 	int irqs[NPU_NUM_IRQ];
+ 
++	u32 skb_num;
++	u32 tx_token_num;
++
+ 	struct airoha_foe_stats __iomem *stats;
+ 
+ 	struct {

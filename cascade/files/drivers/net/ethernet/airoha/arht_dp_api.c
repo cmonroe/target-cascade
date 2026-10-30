@@ -2288,10 +2288,11 @@ int speedtest_tx_offload(struct sk_buff * skb, struct airoha_foe_entry *foe_entr
 	u32 foe_entry_idx= 0;
 	struct airoha_gdm_dev *gdm_dev;
   /* this check is for: onu as iperf server, ethernet lan pc as iperf client 
-   * The condition is that when the interface name is "eth" and the skb is not associated with
-   * WAN interface,the speedtest_tx_offload is skipped
+   * The condition is that the skb is not associated with WAN interface
+   * (decided by the port role, not by the interface name), so the
+   * speedtest_tx_offload is skipped
    */
-	if(skb->dev && memcmp(skb->dev->name,"eth",3) == 0)
+	if(skb->dev)
 	{
 		gdm_dev = airoha_ppe_get_gdm_dev(glb_eth, skb->dev);
 		if (arht_is_valid_gdm_dev(glb_eth, gdm_dev) && !(gdm_dev->flags & AIROHA_PRIV_F_WAN))
@@ -2390,10 +2391,11 @@ int speedtest_tx_offload(struct sk_buff * skb, struct airoha_foe_entry *foe_entr
 	u32 foe_entry_idx= 0;
 	struct airoha_gdm_dev *gdm_dev;
   /* this check is for: onu as iperf server, ethernet lan pc as iperf client 
-   * The condition is that when the interface name is "eth" and the skb is not associated with
-   * WAN interface,the speedtest_tx_offload is skipped
+   * The condition is that the skb is not associated with WAN interface
+   * (decided by the port role, not by the interface name), so the
+   * speedtest_tx_offload is skipped
    */
-	if(skb->dev && memcmp(skb->dev->name,"eth",3) == 0)
+	if(skb->dev)
 	{
 		gdm_dev = airoha_ppe_get_gdm_dev(glb_eth, skb->dev);
 		if (arht_is_valid_gdm_dev(glb_eth, gdm_dev) && !(gdm_dev->flags & AIROHA_PRIV_F_WAN))

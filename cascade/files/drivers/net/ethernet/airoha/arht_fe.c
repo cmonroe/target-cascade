@@ -2431,6 +2431,109 @@ void airoha_fe_do_core_reset(struct airoha_eth *eth)
 	pr_info("[airoha_eth] FE core reset done\n");
 }
 
+
+/*
+ * PSE output queue monitor and structured like it: a 1s timer
+ * (fe_monitor) runs the check, a tasklet (fe_pse_reset_task) runs the reset.
+ *
+ * A PSE page is either free or held by an output queue, so "shared free + OQ
+ * pages" cannot exceed the PSE total. If it does the page accounting is
+ * broken and only an FE core reset recovers it.
+ */
+static u32 fe_pse_total_thread_cnt;
+static struct airoha_eth *fe_monitor_eth;
+static struct timer_list fe_monitor_timer;
+static struct tasklet_struct fe_pse_reset_task;
+
+static void fe_pse_reset(struct tasklet_struct *t)
+{
+	airoha_fe_do_core_reset(fe_monitor_eth);
+}
+
+void airoha_fe_oq_stat_monitor(struct airoha_eth *eth)
+{
+	u32 pse_oq_cnt = 0, pse_shared_free_cnt = 0;
+        u32 pse_all_rsv = 0, pse_shared_used_cnt = 0;
+
+
+	if (atomic_read(&qdma_stop_flag) ||
+	    !test_bit(DEV_STATE_INITIALIZED, &eth->state))
+		return;
+
+	/* read port0,port1,port2,port3,port5,port6,port9 count of oq.*/
+	pse_oq_cnt += airoha_fe_rr(eth, REG_FE_PSE_PORT_Q_USE_STA0) & 0x7fff;
+	pse_oq_cnt += airoha_fe_rr(eth, REG_FE_PSE_PORT_Q_USE_STA1) & 0x7fff;
+	pse_oq_cnt += airoha_fe_rr(eth, REG_FE_PSE_PORT_Q_USE_STA2) & 0x7fff;
+	pse_oq_cnt += airoha_fe_rr(eth, REG_FE_PSE_PORT_Q_USE_STA3) & 0x7fff;
+	pse_oq_cnt += airoha_fe_rr(eth, REG_FE_PSE_PORT_Q_USE_STA5) & 0x7fff;
+	pse_oq_cnt += airoha_fe_rr(eth, REG_FE_PSE_PORT_Q_USE_STA6) & 0x7fff;
+	pse_oq_cnt += airoha_fe_rr(eth, REG_FE_PSE_PORT_Q_USE_STA9) & 0x7fff;
+
+	/* pse shared buffer. shared_free = all_free_page - shared_used.
+	 * Enabling flow control on an unsupported port can make shared_used take
+	 * too much buffer and overflow shared_free.
+	 */
+	pse_shared_free_cnt = airoha_fe_rr(eth, REG_FE_PSE_SHARE_BUF_STA) & 0xffff;
+	if ((pse_shared_free_cnt >> PSE_SHARE_BUF_OVERFLOW_SHIFT) & 0x1)
+		pse_shared_free_cnt = 0;
+
+	pse_all_rsv = GET_PSE_ALL_RSV(eth);
+	pse_shared_used_cnt = (airoha_fe_rr(eth, REG_FE_PSE_SHARE_BUF_STA) >>
+			       PSE_SHARE_BUF_USED_CNT_SHIFT) &
+			      PSE_SHARE_BUF_USED_CNT_MASK;
+
+	/* unsigned: nothing to compare against if the reservation is larger */
+	if (pse_all_rsv >= fe_pse_total_thread_cnt)
+		return;
+
+	if (pse_shared_used_cnt > (fe_pse_total_thread_cnt - pse_all_rsv)) {
+		pr_warn("[%s] pse_shared_free_cnt:%u, pse_oq_cnt:%u, fe_pse_total_thread_cnt:%u.\n",
+			__func__, pse_shared_free_cnt, pse_oq_cnt,
+			fe_pse_total_thread_cnt);
+		tasklet_schedule(&fe_pse_reset_task);
+	}
+}
+
+/* 992-94 disabled airoha_eth_monitor() (it breaks the GDM mapping on
+ * ifconfig down/up), so the OQ monitor runs from its own timer like fe.c.
+ */
+static void fe_monitor(struct timer_list *timer)
+{
+	airoha_fe_oq_stat_monitor(fe_monitor_eth);
+
+	/* Schedule for the next time */
+	mod_timer(&fe_monitor_timer, jiffies + msecs_to_jiffies(1000));
+}
+
+static void fe_timer_deinit(void *data)
+{
+	timer_delete_sync(&fe_monitor_timer);
+	tasklet_kill(&fe_pse_reset_task);
+	fe_monitor_eth = NULL;
+}
+
+void airoha_fe_oq_monitor_init(struct airoha_eth *eth)
+{
+	u32 fe_pse_total_cnt;
+
+	if (fe_monitor_eth)
+		return;
+
+	fe_pse_total_cnt = airoha_fe_rr(eth, REG_FE_PSE_FE_CFG) & 0x7fff;
+	/* The sum of the counts is not always a fixed value under normal
+	 * conditions, so add one eighth to fe_pse_total_cnt.
+	 */
+	fe_pse_total_thread_cnt = fe_pse_total_cnt + (fe_pse_total_cnt >> 3);
+
+	fe_monitor_eth = eth;
+	tasklet_setup(&fe_pse_reset_task, fe_pse_reset);
+	timer_setup(&fe_monitor_timer, fe_monitor, 0);
+	mod_timer(&fe_monitor_timer, jiffies + msecs_to_jiffies(1000));
+
+	if (devm_add_action_or_reset(eth->dev, fe_timer_deinit, NULL))
+		dev_warn(eth->dev, "fe oq monitor disabled\n");
+}
+
 void airoha_fe_pse_oq_set_fc_disable(struct airoha_eth *eth, u32 port, u32 queue)
 {
 #ifdef CONFIG_NET_AIROHA_FLOW_STATS

@@ -420,7 +420,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		df_proc_entry = NULL;
 --- a/drivers/net/ethernet/airoha/arht_kprobe.c
 +++ b/drivers/net/ethernet/airoha/arht_kprobe.c
-@@ -65,6 +65,11 @@ static struct kprobe kp_ip6_local_out;
+@@ -70,6 +70,11 @@ static struct kprobe kp_ip6_local_out;
  static atomic_t skip_copy_kprobe_refcnt = ATOMIC_INIT(0);
  static DEFINE_MUTEX(skip_copy_kprobe_mutex);
  
@@ -432,7 +432,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  /************************************************************************************************
  *
-@@ -154,6 +159,13 @@ static int kp_tcp_recvmsg_pre(struct kpr
+@@ -159,6 +164,13 @@ static int kp_tcp_recvmsg_pre(struct kpr
  		return 0;
  	}
  
@@ -446,7 +446,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (READ_ONCE(sk->sk_mark) != SK_MARK_LOCAL_OFFLOAD){
  		return 0;
  	}
-@@ -455,6 +467,7 @@ int arht_kprobe_difc_init(void)
+@@ -463,6 +475,7 @@ int arht_kprobe_difc_init(void)
  		goto err_unreg_v4_rcv;
  	}
  
@@ -454,7 +454,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	pr_info("arht_kprobe: all kprobes registered successfully!\n");
  	return 0;
  
-@@ -486,6 +499,7 @@ EXPORT_SYMBOL(arht_kprobe_difc_init);
+@@ -494,6 +507,7 @@ EXPORT_SYMBOL(arht_kprobe_difc_init);
  
  void arht_kprobe_difc_exit(void)
  {
@@ -476,7 +476,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static struct wifi_lo wifi_lo_ety[WIFI_LO_MAX_NUM];
  
  /*
-@@ -137,58 +132,6 @@ static bool wifi_lo_wifi_only = true;
+@@ -154,58 +149,6 @@ static atomic_t wifi_lo_cnt_expire = ATO
  
  /*
   * -------------------------------------------------------------------------
@@ -535,7 +535,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
   *   App-list helpers (RCU snapshot; (6))
   * -------------------------------------------------------------------------
   */
-@@ -810,16 +753,8 @@ static void wifi_lo_timeout(struct timer
+@@ -924,16 +867,8 @@ static void wifi_lo_timeout(struct timer
  
  	spin_unlock_bh(&wifi_lo_lock);
  
@@ -553,7 +553,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	if (dst_to_release)
  		dst_release(dst_to_release);
-@@ -893,8 +828,6 @@ static void wifi_lo_add_ety(struct sk_bu
+@@ -1007,8 +942,6 @@ static void wifi_lo_add_ety(struct sk_bu
  		smp_wmb();
  		set_bit(WIFI_LO_F_VALID, &lo->flags);
  
@@ -562,7 +562,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		timer_setup(&lo->age_timer, wifi_lo_timeout, 0);
  		mod_timer(&lo->age_timer,
  		          jiffies + WIFI_LO_EXPIRE_TIME);
-@@ -1107,8 +1040,6 @@ static ssize_t wifi_lo_proc_read(struct
+@@ -1223,8 +1156,6 @@ static ssize_t wifi_lo_proc_read(struct
  
  	remain = WIFI_LO_PROC_BUFSZ;
  
@@ -570,8 +570,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 -	       lro_agg_num, LRO_AGG_NUM_DEFAULT);
  	APPEND("wifi_only: %d\n", READ_ONCE(wifi_lo_wifi_only) ? 1 : 0);
  	APPEND("active_sessions: %d\n", atomic_read(&wifi_lo_active_num));
- 
-@@ -1170,23 +1101,7 @@ static ssize_t wifi_lo_proc_write(struct
+ 	APPEND("debug: %d\n", READ_ONCE(wifi_lo_debug) ? 1 : 0);
+@@ -1294,23 +1225,7 @@ static ssize_t wifi_lo_proc_write(struct
  	if (sscanf(str, "%31s", cmd) < 1)
  		return -EINVAL;
  

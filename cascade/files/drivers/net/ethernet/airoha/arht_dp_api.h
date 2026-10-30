@@ -475,6 +475,8 @@ enum FoeCpuReason {
 #define PSE_SHARE_BUF_USED_CNT_MASK	(0x7fff)
 #define PSE_SHARE_BUF_FREE_CNT_MASK	(0x7fff)
 #define REG_FE_PSE_SHARE_BUF_STA		0x104
+#define PSE_SHARE_BUF_OVERFLOW_SHIFT	15
+#define REG_FE_PSE_FE_CFG			    0x8c	
 #define REG_FE_PSE_PORT_STA        		0x10C
 #define REG_FE_PSE_OQ_PCNT				0x110
 #define REG_FE_PSE_OQ_PCNT_REC			0x114 /* 29:16, OQ_CNT_MAX; 13:0, OQ_REAL_CNT_MAX */
