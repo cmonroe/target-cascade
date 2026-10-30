@@ -62,7 +62,7 @@ define Device/polecat
   ARTIFACT/an7581-bl31-uboot.fip := an7581-bl31-uboot smartrg_dragontail
   ARTIFACT/an7581-bl2-bl31-uboot.bin := an7581-emmc-bl2-bl31-uboot smartrg_dragontail
   DTC_FLAGS += -@
-  IMAGES := root.squashfs img img.run
+  IMAGES := root.squashfs img
   IMAGE/root.squashfs := SrgDisk
   IMAGE/img := srgImage
   export DEVICE_DTS
@@ -198,86 +198,6 @@ define Build/srgImage
 	bash -c "CDT= $(SRGRUN) RUNIMG $(BINNAME) $(VERNAME) $(IMG_PREFIX)" & pid=$$!; \
 	bash -c "CDT=factory $(SRGRUN) RUNIMG $(BINNAME) $(VERNAME) $(IMG_PREFIX)"; ret=$$?; \
 	wait $$pid && exit $$ret
-endef
-
-define Build/srgImageRun
-	rm -rf $(KDIR)/img_stage
-	mkdir -p $(KDIR)/img_stage
-	mkdir -p $(KDIR)/img_stage/cdt
-	mkdir -p $(KDIR)/img_stage/allcdts
-	rm -f $(KDIR)/metadata
-	touch $(KDIR)/metadata
-	if [ $(1) ]; then \
-		if [ "$(1)" = "allcdts" ]; then\
-			find $(wildcard $(PACKAGE_SUBDIRS)) -type f -name 'cdt-*.ipk' -exec cp "{}" $(KDIR)/img_stage/allcdts \; ; \
-			echo "CDT=all" >> $(KDIR)/metadata; \
-		else\
-			CDT_IPK=`find $(wildcard $(PACKAGE_SUBDIRS)) -type f -name 'cdt-$(1)_*.ipk' -print -quit` ; \
-			cp $$CDT_IPK $(KDIR)/img_stage/cdt ; \
-			echo "CDT=\"$(1)\"" >> $(KDIR)/metadata; \
-			echo "CDT_VERSION=\"$(CDT_VERSION)\"" >> $(KDIR)/metadata; \
-		fi\
-	else \
-		echo "CDT=" >> $(KDIR)/metadata; \
-	fi
-	cat $(TARGET_DIR)/etc/openwrt_release | sed "s/'/\"/g" >> $(KDIR)/metadata
-	cat $(TARGET_DIR)/../flash-images/files/scripts/arch_platforms.sh | grep PLATFORMS >> $(KDIR)/metadata
-	# for debugging add
-		# --keep --verbose
-	$(STAGING_DIR_HOST)/bin/sos_bld_run.py \
-		--lsm $(KDIR)/metadata \
-		--img_type SOS_UPGRADE \
-		--encrypt \
-		--self_install self-upgrade.sh \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/self-upgrade.sh "." \
-		--add_image_file $(KDIR)/img_stage/ "." \
-		--add_image_file $(TARGET_DIR)/../flash-images/files/scripts/ check_scripts/ \
-		--add_image_file $(TARGET_DIR)/Boot Boot/ \
-		--add_image_file $(BIN_DIR)/$(IMG_PREFIX)-polecat-fit-multi.itb Boot/fit-multi.itb \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/img.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/flash-manage.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/emmc-manage.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/emmc-disk-layout-1.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/emmc-disk-layout-2.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/emmc-disk-layout-info.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/console_manage.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/etc/openwrt_release etc/ \
-		--add_image_file $(KDIR)/root.squashfs.run.bin root.squashfs.bin \
-		--out_file $(KDIR)/$(BINNAME).run
-	$(CP) $(KDIR)/$(BINNAME).run $(BIN_DIR)/$(BINNAME)$(if $(1),-$(1)-$(CDT_VERSION),).run
-	@echo "RUNNING BuildPackage alt-os-image"
-	mkdir -p $(BIN_DIR)/alt-os-images
-	$(STAGING_DIR_HOST)/bin/alt-os-images/transition.sh -f plumeos -t sos -i $(BIN_DIR)/$(BINNAME)$(if $(1),-$(1)-$(CDT_VERSION),).run -d $(BIN_DIR)/alt-os-images
-
-	# Create SOS_HOT_FIX version. Will install image on the system without shutdown/reboot.
-	# Next boot will use the installed image.
-#	@echo "#!/usr/bin/env bash" > $(KDIR)/post_sos_hot_fix.sh
-#	@echo "echo \"Running post_sos_hot_fix.sh\"" >> $(KDIR)/post_sos_hot_fix.sh
-#	@echo "exit 1" >> $(KDIR)/post_sos_hot_fix.sh
-#
-#	$(STAGING_DIR_HOST)/bin/sos_bld_run.py \
-		--lsm $(KDIR)/metadata \
-		--img_type SOS_HOT_FIX \
-		--encrypt \
-		--self_install self-upgrade.sh \
-		--add_image_file $(KDIR)/post_sos_hot_fix.sh "post_upgrade/" \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/self-upgrade.sh "." \
-		--add_image_file $(KDIR)/img_stage/ "." \
-		--add_image_file $(TARGET_DIR)/../flash-images/files/scripts/ check_scripts/ \
-		--add_image_file $(TARGET_DIR)/Boot Boot/ \
-		--add_image_file $(BIN_DIR)/$(IMG_PREFIX)-polecat-fit-multi.itb Boot/fit-multi.itb \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/img.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/flash-manage.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/emmc-manage.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/emmc-disk-layout-1.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/emmc-disk-layout-2.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/emmc-disk-layout-info.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/usr/srg/scripts/console_manage.sh scripts/ \
-		--add_image_file $(TARGET_DIR)/etc/openwrt_release etc/ \
-		--add_image_file $(KDIR)/root.squashfs.run.bin root.squashfs.bin \
-		--out_file $(KDIR)/$(BINNAME)_HOT_FIX.run
-#	$(CP) $(KDIR)/$(BINNAME)_HOT_FIX.run $(BIN_DIR)/$(BINNAME)$(if $(1),-$(1),)_HOT_FIX.run
-
 endef
 
 define Image/Flash/mkflash_emmc
