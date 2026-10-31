@@ -1,0 +1,152 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Sat, 31 Oct 2026 10:58:20 -0700
+Subject: [PATCH] net: ethernet: mtk_wed: size the TX buffer pool from the
+ WLAN driver
+
+WED v3 fills a fixed 32768 packet buffers for every attached device,
+whatever token count the WLAN driver sets. On a board with two WED
+devices that is twice the buffers the tokens can put in flight. The
+hardware limit of the pool is undocumented; MediaTek sizes the v3.1
+pool as the token count plus one WDMA ring.
+
+The WLAN driver can pass a packet count, and 0 keeps the fixed count.
+The count stays between the token count plus one WDMA ring and the
+fixed count, so a wrong value cannot starve the buffer manager, and a
+probe flag lifts the floor for a test that looks for the hardware
+limit. The descriptor ring keeps its 65536 entries, because v3 has no
+range register. Kernel parameters override the counts and the probe
+flag from the boot loader, because a module parameter of the WLAN
+driver cannot persist on a unit with a volatile root overlay. The
+attach log names the effective counts.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/mediatek/mtk_wed.c |   65 +++++++++++++++++++++++++++++++-
+ include/linux/soc/mediatek/mtk_wed.h    |    3 +
+ 2 files changed, 66 insertions(+), 2 deletions(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+@@ -701,6 +701,61 @@ mtk_wed_tx_buffer_fill(struct mtk_wed_de
+ 	}
+ }
+ 
++static unsigned int wed_tx_npkt;
++module_param(wed_tx_npkt, uint, 0444);
++MODULE_PARM_DESC(wed_tx_npkt, "WED TX packet buffers (0: WLAN driver)");
++
++static unsigned int wed_tx_npkt_hif2;
++module_param(wed_tx_npkt_hif2, uint, 0444);
++MODULE_PARM_DESC(wed_tx_npkt_hif2,
++		 "WED TX packet buffers of the second PCIe function (0: WLAN driver)");
++
++static bool wed_tx_probe;
++module_param(wed_tx_probe, bool, 0444);
++MODULE_PARM_DESC(wed_tx_probe, "accept a WED TX pool below the token count");
++
++static unsigned int wed_rx_npkt;
++module_param(wed_rx_npkt, uint, 0444);
++MODULE_PARM_DESC(wed_rx_npkt, "WED RX packet buffers (0: WLAN driver)");
++
++/* The kernel command line overrides the WLAN driver, so a test can set the
++ * pool sizes from the boot loader. The RX count only shrinks, because the
++ * WLAN driver sizes its token map from the count it set.
++ */
++static void
++mtk_wed_pool_param_apply(struct mtk_wed_device *dev)
++{
++	unsigned int tx_npkt = dev->wlan.hif2 ? wed_tx_npkt_hif2 : wed_tx_npkt;
++
++	if (tx_npkt)
++		dev->wlan.tx_npkt = tx_npkt;
++	if (wed_tx_probe)
++		dev->wlan.tx_npkt_probe = true;
++	if (wed_rx_npkt && dev->wlan.rx_npkt)
++		dev->wlan.rx_npkt = clamp_t(unsigned int, wed_rx_npkt,
++					    4 * MTK_WED_RX_RING_SIZE,
++					    dev->wlan.rx_npkt);
++}
++
++/* MediaTek sizes the WED v3.1 pool as the token count plus one WDMA ring;
++ * a probe may go below that floor to find the limit of the v3 hardware.
++ */
++static int
++mtk_wed_tx_bm_pkt_cnt(struct mtk_wed_device *dev)
++{
++	unsigned int floor = dev->wlan.nbuf + MTK_WED_WDMA_RING_SIZE;
++	unsigned int cnt = dev->wlan.tx_npkt;
++
++	if (!cnt)
++		return MTK_WED_TX_BM_PKT_CNT;
++
++	cnt = rounddown(cnt, MTK_WED_BUF_PER_PAGE);
++	if (dev->wlan.tx_npkt_probe)
++		return min_t(unsigned int, cnt, MTK_WED_TX_BM_PKT_CNT);
++
++	return clamp_t(unsigned int, cnt, floor, MTK_WED_TX_BM_PKT_CNT);
++}
++
+ static int
+ mtk_wed_tx_buffer_alloc(struct mtk_wed_device *dev)
+ {
+@@ -715,8 +770,9 @@ mtk_wed_tx_buffer_alloc(struct mtk_wed_d
+ 		dev->tx_buf_ring.size = ring_size;
+ 	} else {
+ 		dev->tx_buf_ring.size = MTK_WED_TX_BM_DMA_SIZE;
+-		ring_size = MTK_WED_TX_BM_PKT_CNT;
++		ring_size = mtk_wed_tx_bm_pkt_cnt(dev);
+ 	}
++	dev->tx_buf_ring.npkt = ring_size;
+ 	n_pages = dev->tx_buf_ring.size / MTK_WED_BUF_PER_PAGE;
+ 
+ 	page_list = kcalloc(n_pages, sizeof(*page_list), GFP_KERNEL);
+@@ -1582,7 +1638,7 @@ mtk_wed_hw_init(struct mtk_wed_device *d
+ 			MTK_WED_TX_TKID_CTRL_FREE_FORMAT);
+ 
+ 		wed_w32(dev, MTK_WED_TX_BM_INIT_PTR,
+-			MTK_WED_TX_BM_PKT_CNT |
++			dev->tx_buf_ring.npkt |
+ 			MTK_WED_TX_BM_INIT_SW_TAIL_IDX);
+ 	}
+ 
+@@ -2589,6 +2645,7 @@ mtk_wed_attach(struct mtk_wed_device *de
+ 	    of_dma_is_coherent(hw->eth->dev->of_node))
+ 		mtk_eth_set_dma_device(hw->eth, hw->dev);
+ 
++	mtk_wed_pool_param_apply(dev);
+ 	ret = mtk_wed_tx_buffer_alloc(dev);
+ 	if (ret)
+ 		goto out;
+@@ -2603,6 +2660,10 @@ mtk_wed_attach(struct mtk_wed_device *de
+ 			goto out;
+ 	}
+ 
++	dev_info(device, "wed device %d: %d tx buffers, %u rx buffers\n",
++		 hw->index, dev->tx_buf_ring.npkt,
++		 mtk_wed_get_rx_capa(dev) ? dev->wlan.rx_npkt : 0);
++
+ 	mtk_wed_hw_init_early(dev);
+ 	if (mtk_wed_is_v1(hw))
+ 		regmap_update_bits(hw->hifsys, HIFSYS_DMA_AG_MAP,
+--- a/include/linux/soc/mediatek/mtk_wed.h
++++ b/include/linux/soc/mediatek/mtk_wed.h
+@@ -107,6 +107,7 @@ struct mtk_wed_device {
+ 
+ 	struct {
+ 		int size;
++		int npkt;
+ 		struct mtk_wed_buf *pages;
+ 		struct mtk_wdma_desc *desc;
+ 		dma_addr_t desc_phys;
+@@ -156,9 +157,11 @@ struct mtk_wed_device {
+ 		bool hw_rro;
+ 		bool msi;
+ 		bool hif2;
++		bool tx_npkt_probe;
+ 
+ 		u16 token_start;
+ 		unsigned int nbuf;
++		unsigned int tx_npkt;
+ 		unsigned int rx_nbuf;
+ 		unsigned int rx_npkt;
+ 		unsigned int rx_size;
