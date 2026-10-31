@@ -1,0 +1,45 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Fri, 30 Oct 2026 23:38:56 -0700
+Subject: [PATCH] net: ethernet: mtk_wed: reset WDMA RX prefetch state
+
+The WED driver clears the WDMA RX prefetch index and FIFO only in the
+setup of WED TX ring 1. A WED that owns TX ring 0 alone, such as the
+second WED of MT7996 that serves its third band, never gets the clear.
+After a WiFi L1 SER the DMA reset of that WED restarts the WDMA RX
+ring with a stale prefetch state, the WED stops consuming the ring,
+and the PPE drops every frame to that WDMA once the ring is full.
+Offloaded flows to that band then stall as soon as they bind.
+
+Clear the prefetch index and FIFO in the DMA reset, before the DMA
+index reset, so every WED restarts the WDMA RX ring from a clean
+prefetch state. The hunk comes from the MediaTek SDK commit
+56cce216f7da ("fix wdma rx hang on wed1 after SER").
+
+Co-developed-by: Rex Lu <rex.lu@mediatek.com>
+Signed-off-by: Rex Lu <rex.lu@mediatek.com>
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/mediatek/mtk_wed.c |   12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+@@ -1846,6 +1846,18 @@ mtk_wed_reset_dma(struct mtk_wed_device
+ 			wed_clr(dev, MTK_WED_WDMA_RX_PREF_CFG,
+ 				MTK_WED_WDMA_RX_PREF_DDONE2_EN);
+ 
++			wed_set(dev, MTK_WED_WDMA_RX_PREF_CFG,
++				MTK_WED_WDMA_RX_PREF_RX0_SIDX_CLR |
++				MTK_WED_WDMA_RX_PREF_RX1_SIDX_CLR);
++			wed_clr(dev, MTK_WED_WDMA_RX_PREF_CFG,
++				MTK_WED_WDMA_RX_PREF_RX0_SIDX_CLR |
++				MTK_WED_WDMA_RX_PREF_RX1_SIDX_CLR);
++
++			wed_w32(dev, MTK_WED_WDMA_RX_PREF_FIFO_CFG,
++				MTK_WED_WDMA_RX_PREF_FIFO_RX0_CLR |
++				MTK_WED_WDMA_RX_PREF_FIFO_RX1_CLR);
++			wed_w32(dev, MTK_WED_WDMA_RX_PREF_FIFO_CFG, 0);
++
+ 			/* 2. Reset dma index */
+ 			wed_w32(dev, MTK_WED_WDMA_RESET_IDX,
+ 				MTK_WED_WDMA_RESET_IDX_RX_ALL);
