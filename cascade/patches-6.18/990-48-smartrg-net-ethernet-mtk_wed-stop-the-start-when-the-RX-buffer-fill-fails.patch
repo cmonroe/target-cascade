@@ -1,0 +1,45 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Sat, 31 Oct 2026 10:59:05 -0700
+Subject: [PATCH] net: ethernet: mtk_wed: stop the start when the RX buffer
+ fill fails
+
+The WLAN driver fills the RX buffer pool with atomic allocations and
+releases every buffer it placed when one allocation fails. The start
+ignores that result and enables the RX buffer manager over a pool
+whose buffers are back in the page pool, so the hardware writes
+frames into pages that another owner holds. The fill runs again after
+every chip recovery, when a loaded unit has the least free memory.
+
+A failed fill stops the start before the buffer manager starts and
+logs the failure, so the WED stays down until the next recovery
+instead of writing into freed pages.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/mediatek/mtk_wed.c |    7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+@@ -926,7 +926,8 @@ mtk_wed_rx_buffer_alloc(struct mtk_wed_d
+ 
+ 	dev->rx_buf_ring.desc = desc;
+ 	dev->rx_buf_ring.desc_phys = desc_phys;
+-	dev->wlan.init_rx_buf(dev, dev->wlan.rx_npkt);
++	if (dev->wlan.init_rx_buf(dev, dev->wlan.rx_npkt))
++		return -ENOMEM;
+ 
+ 	return mtk_wed_hwrro_buffer_alloc(dev);
+ }
+@@ -2525,8 +2526,10 @@ mtk_wed_start(struct mtk_wed_device *dev
+ {
+ 	int i;
+ 
+-	if (mtk_wed_get_rx_capa(dev) && mtk_wed_rx_buffer_alloc(dev))
++	if (mtk_wed_get_rx_capa(dev) && mtk_wed_rx_buffer_alloc(dev)) {
++		dev_err(dev->hw->dev, "rx buffer allocation failed\n");
+ 		return;
++	}
+ 
+ 	for (i = 0; i < ARRAY_SIZE(dev->rx_wdma); i++)
+ 		if (!dev->rx_wdma[i].desc)
