@@ -1,0 +1,45 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Sun, 01 Nov 2026 12:29:41 -0800
+Subject: [PATCH] net: ethernet: mtk_wed: derive the TX buffer pool from the
+ token count
+
+A WED v3 device fills 32768 packet buffers into its TX buffer manager,
+64 MiB on a board with two WED devices. The WLAN tokens bound the
+buffers in flight, and the WDMA RX ring holds at most one ring of
+buffers beyond that. The rest of the pool never leaves the buffer
+manager.
+
+The pool defaults to the token count plus one WDMA ring, the formula
+MediaTek uses on WED v3.1. A larger pool only holds pages the hardware
+cannot hand out. A WLAN driver sets a larger count for a board that
+needs one, and the kernel parameters remain the override for a test.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/mediatek/mtk_wed.c |    8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+@@ -737,8 +737,10 @@ mtk_wed_pool_param_apply(struct mtk_wed_
+ 					    dev->wlan.rx_npkt);
+ }
+ 
+-/* MediaTek sizes the WED v3.1 pool as the token count plus one WDMA ring;
+- * a probe may go below that floor to find the limit of the v3 hardware.
++/* The WLAN tokens bound the buffers in flight and the WDMA RX ring holds
++ * the rest, so the pool defaults to the token count plus one ring, the
++ * formula MediaTek uses on WED v3.1; a probe may go below that floor to
++ * find the limit of the v3 hardware.
+  */
+ static int
+ mtk_wed_tx_bm_pkt_cnt(struct mtk_wed_device *dev)
+@@ -747,7 +749,7 @@ mtk_wed_tx_bm_pkt_cnt(struct mtk_wed_dev
+ 	unsigned int cnt = dev->wlan.tx_npkt;
+ 
+ 	if (!cnt)
+-		return MTK_WED_TX_BM_PKT_CNT;
++		return floor;
+ 
+ 	cnt = rounddown(cnt, MTK_WED_BUF_PER_PAGE);
+ 	if (dev->wlan.tx_npkt_probe)
