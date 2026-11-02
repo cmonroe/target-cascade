@@ -1,0 +1,91 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 02 Nov 2026 12:54:25 -0800
+Subject: [PATCH] net: airoha: expose EEE through ethtool on external-PHY ports
+
+The XFI MAC has no LPI control, so phylink leaves EEE to the PHY and
+ethtool needs the MAC driver to reach it. The EEE ethtool ops hand
+over to phylink on the ports that own a PHY; the internal GDM ports
+report no support.
+
+The MII ioctl reaches the PHY registers of an open port only. The PHY
+sits in reset while the port is down. Without a PHY, phylink answers
+from the in-band PCS state, whose read path can reset the receiver.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/airoha/airoha_eth.c |   43 +++++++++++++++++++++
+ 1 file changed, 43 insertions(+)
+
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -2377,6 +2377,24 @@ static int airoha_dev_stop(struct net_de
+ 	return 0;
+ }
+ 
++/* The PHY sits in reset while the port is down, and without a PHY
++ * phylink answers from the in-band PCS state, whose read path can reset
++ * the receiver. So only an open port reaches the PHY registers.
++ */
++static int airoha_dev_ioctl(struct net_device *netdev, struct ifreq *ifr,
++			    int cmd)
++{
++	struct airoha_gdm_dev *dev = netdev_priv(netdev);
++
++	if (!airoha_is_phy_external(dev->port))
++		return -EOPNOTSUPP;
++
++	if (!netif_running(netdev))
++		return -ENODEV;
++
++	return phylink_mii_ioctl(dev->phylink, ifr, cmd);
++}
++
+ static int airoha_dev_set_macaddr(struct net_device *netdev, void *p)
+ {
+ 	struct airoha_gdm_dev *dev = netdev_priv(netdev);
+@@ -2997,6 +3015,28 @@ airoha_ethtool_set_link_ksettings(struct
+ 	return phylink_ethtool_ksettings_set(dev->phylink, cmd);
+ }
+ 
++static int airoha_ethtool_get_eee(struct net_device *netdev,
++				  struct ethtool_keee *eee)
++{
++	struct airoha_gdm_dev *dev = netdev_priv(netdev);
++
++	if (!airoha_is_phy_external(dev->port))
++		return -EOPNOTSUPP;
++
++	return phylink_ethtool_get_eee(dev->phylink, eee);
++}
++
++static int airoha_ethtool_set_eee(struct net_device *netdev,
++				  struct ethtool_keee *eee)
++{
++	struct airoha_gdm_dev *dev = netdev_priv(netdev);
++
++	if (!airoha_is_phy_external(dev->port))
++		return -EOPNOTSUPP;
++
++	return phylink_ethtool_set_eee(dev->phylink, eee);
++}
++
+ static int airoha_ethtool_get_sset_count(struct net_device *netdev, int sset)
+ {
+ 	switch (sset) {
+@@ -3947,6 +3987,7 @@ static const struct net_device_ops airoh
+ 	.ndo_get_stats64        = airoha_dev_get_stats64,
+ 	.ndo_set_mac_address	= airoha_dev_set_macaddr,
+ 	.ndo_setup_tc		= airoha_dev_tc_setup,
++	.ndo_eth_ioctl		= airoha_dev_ioctl,
+ };
+ 
+ static const struct ethtool_ops airoha_ethtool_ops = {
+@@ -3955,6 +3996,8 @@ static const struct ethtool_ops airoha_e
+ 	.get_rmon_stats		= airoha_ethtool_get_rmon_stats,
+ 	.get_link_ksettings	= airoha_ethtool_get_link_ksettings,
+ 	.set_link_ksettings	= airoha_ethtool_set_link_ksettings,
++	.get_eee		= airoha_ethtool_get_eee,
++	.set_eee		= airoha_ethtool_set_eee,
+ 	.get_link		= ethtool_op_get_link,
+ 	.get_sset_count		= airoha_ethtool_get_sset_count,
+ 	.get_strings		= airoha_ethtool_get_strings,
