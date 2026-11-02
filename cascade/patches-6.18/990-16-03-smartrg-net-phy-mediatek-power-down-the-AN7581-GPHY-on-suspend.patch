@@ -1,0 +1,26 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 02 Nov 2026 15:30:35 -0800
+Subject: [PATCH] net: phy: mediatek: power down the AN7581 GPHY on suspend
+
+A port that goes down leaves its GPHY powered, because the AN7581
+entry has no suspend and resume callbacks, so phylib skips the PHY at
+suspend. The generic callbacks set and clear the BMCR power-down bit,
+as the MT7981 and MT7988 entries of the same driver do, and the SoC
+vendor powers the GPHY down the same way.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/phy/mediatek/mtk-ge-soc.c |    2 ++
+ 1 file changed, 2 insertions(+)
+
+--- a/drivers/net/phy/mediatek/mtk-ge-soc.c
++++ b/drivers/net/phy/mediatek/mtk-ge-soc.c
+@@ -1580,6 +1580,8 @@ static struct phy_driver mtk_socphy_driv
+ 		.config_intr	= genphy_no_config_intr,
+ 		.handle_interrupt = genphy_handle_interrupt_no_ack,
+ 		.probe		= an7581_phy_probe,
++		.suspend	= genphy_suspend,
++		.resume		= genphy_resume,
+ 		.led_blink_set	= mt798x_phy_led_blink_set,
+ 		.led_brightness_set = mt798x_phy_led_brightness_set,
+ 		.led_hw_is_supported = mt798x_phy_led_hw_is_supported,
