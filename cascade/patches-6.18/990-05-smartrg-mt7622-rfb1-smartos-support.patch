@@ -1,3 +1,25 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Wed, 08 Sep 2021 13:21:11 -0700
+Subject: [PATCH] arm64: dts: mediatek: mt7622-rfb1: configure memory, flash and Wi-Fi
+
+SmartOS runs on the MT7622 reference board. It needs the boot data
+region and the pstore region of the SmartRG MT7622 boards, and a
+64 MiB firmware partition.
+
+The board reserves a boot data region and a ramoops region in place
+of the default ramoops node. With this region, pstore keeps the
+console, ftrace and pmsg records over a reboot. After the firmware
+partition, the NAND holds a partition named nand and the
+manufacturing information. The two PCIe Wi-Fi cards get mt76 nodes,
+and a frequency limit keeps the card on the second slot on 5 GHz.
+The board disables the built-in WMAC.
+
+Co-developed-by: Scott Iveland <scott.iveland@adtran.com>
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ arch/arm64/boot/dts/mediatek/mt7622-rfb1.dts |   55 +++++++++++++++--
+ 1 file changed, 51 insertions(+), 4 deletions(-)
+
 --- a/arch/arm64/boot/dts/mediatek/mt7622-rfb1.dts
 +++ b/arch/arm64/boot/dts/mediatek/mt7622-rfb1.dts
 @@ -59,6 +59,33 @@

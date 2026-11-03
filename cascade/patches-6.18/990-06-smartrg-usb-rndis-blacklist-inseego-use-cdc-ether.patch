@@ -1,3 +1,15 @@
+From: Koral Ilgun <koral.ilgun@smartrg.com>
+Date: Wed, 23 Feb 2022 16:10:47 -0800
+Subject: [PATCH] net: usb: rndis_host: do not bind the Inseego USB800 modem
+
+rndis_host can claim the AT&T USB800 modem (Inseego/Novatel MC800).
+SmartOS uses this modem through cdc_ether.
+
+An entry without driver_info at the top of the rndis_host device
+table makes usbnet decline every interface of the modem in
+rndis_host, so that cdc_ether can bind the modem.
+
+Signed-off-by: Koral Ilgun <koral.ilgun@smartrg.com>
 ---
  drivers/net/usb/rndis_host.c |    7 +++++++
  1 file changed, 7 insertions(+)

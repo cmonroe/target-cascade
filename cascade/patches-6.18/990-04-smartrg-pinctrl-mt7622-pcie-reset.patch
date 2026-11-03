@@ -1,10 +1,15 @@
 From: Chad Monroe <chad.monroe@smartrg.com>
-Date: Tue, 07 Jun 2021 13:18:48 -0700
-Subject: mediatek: add pcie reset pin groups for polecat phase 2 
+Date: Mon, 07 Jun 2021 13:18:48 -0700
+Subject: [PATCH] pinctrl: mediatek: mt7622: add PCIe WAKEN and CLKREQ pin groups
+
+The driver offers the WAKEN and CLKREQ functions of each PCIe port on
+a fixed set of pins. SmartRG MT7622 boards use pins 55 and 56 for
+these signals of port 0, and pins 61 and 62 for port 1. The driver
+has no PCIe group for these pins.
 
 Signed-off-by: Chad Monroe <chad.monroe@smartrg.com>
---
- pinctrl-mt7622.c |   14 ++++++++++++++
+---
+ drivers/pinctrl/mediatek/pinctrl-mt7622.c |   14 ++++++++++++++
  1 file changed, 14 insertions(+)
 
 --- a/drivers/pinctrl/mediatek/pinctrl-mt7622.c

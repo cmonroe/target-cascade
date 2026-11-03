@@ -1,11 +1,15 @@
 From 04195a5de14200d3998f3d6c085791da07e4082b Mon Sep 17 00:00:00 2001
 From: Tim Hayes <tim.hayes@smartrg.com>
 Date: Wed, 8 Mar 2023 07:16:50 -0800
-Subject: [PATCH] OWRT-7979 commented out _mdb_ add and del functions
+Subject: [PATCH] net: dsa: mt7530: do not offload MDB entries
 
+SmartOS keeps the multicast group entries of the bridge out of the
+switch. Without the MDB operations, the bridge cannot install
+multicast group entries in the switch. The switch then forwards
+multicast by the flood settings of its ports.
 ---
- drivers/net/dsa/mt7530.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+ drivers/net/dsa/mt7530.c |    6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
 
 --- a/drivers/net/dsa/mt7530.c
 +++ b/drivers/net/dsa/mt7530.c

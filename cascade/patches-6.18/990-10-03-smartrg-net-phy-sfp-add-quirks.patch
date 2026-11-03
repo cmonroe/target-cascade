@@ -1,11 +1,27 @@
 From 05f482dfab1f1437767e74ac1592c0cb917f57bd Mon Sep 17 00:00:00 2001
 From: Tim Hayes <tim.hayes@smartrg.com>
 Date: Tue, 28 Feb 2023 13:11:22 -0800
-Subject: [PATCH] OWRT-7643 Adtran quirks added
+Subject: [PATCH] net: phy: sfp: add quirks for ONT sticks, optics and copper modules
 
+SmartRG gateways accept GPON, XGS-PON and EPON ONT sticks, a BiDi
+optic and copper modules. These modules need quirks to link:
+
+- An ONT stick gets a long startup time and ignores TX_FAULT and
+  LOS. The Alcatel-Lucent G-010S-P and the Huawei MA5671A use this
+  fixup too.
+- For the Adtran SDX-630 (1287940F1), the driver writes the SerDes
+  speed to byte 250 at the A2h address. A bus phy-mode of 1G or 2.5G
+  selects that speed. Any other phy-mode selects automatic mode.
+- The RTXL185-500-ADT copper module clears its 1000BASE-T capability.
+- The Linktel LX2101IDL-ADT runs without autonegotiation and ignores
+  TX_FAULT.
+- The OEM 2.5G copper quirk also adds the 2500baseX_Full link mode.
+
+Three quirk functions log the link modes at their entry and exit, at
+the warning level.
 ---
- drivers/net/phy/sfp.c | 34 ++++++++++++++++++++++++++++++++--
- 1 file changed, 32 insertions(+), 2 deletions(-)
+ drivers/net/phy/sfp.c |  106 +++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 104 insertions(+), 2 deletions(-)
 
 --- a/drivers/net/phy/sfp.c
 +++ b/drivers/net/phy/sfp.c

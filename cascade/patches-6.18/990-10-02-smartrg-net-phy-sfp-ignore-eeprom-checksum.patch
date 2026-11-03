@@ -1,3 +1,22 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 03 Nov 2026 13:44:23 -0800
+Subject: [PATCH] net: phy: sfp: accept a module with a bad EEPROM checksum
+
+Some SFP modules ship with a wrong checksum in the base or the
+extended ID area of their EEPROM. The driver accepts a bad checksum
+only from Cotsworks modules. For other modules, a bad base checksum
+fails the probe, and the port stays down. A bad extended checksum
+clears the extended ID data.
+
+For any module, the probe logs a bad base checksum as a warning and
+continues. A bad extended checksum is a warning too, and the probe
+keeps the extended ID data. The hex dump of the EEPROM stays at the
+error level. The checksum is the only integrity check of the EEPROM
+read, so a bad read of a good module also passes with a warning.
+---
+ drivers/net/phy/sfp.c |    6 ++----
+ 1 file changed, 2 insertions(+), 4 deletions(-)
+
 --- a/drivers/net/phy/sfp.c
 +++ b/drivers/net/phy/sfp.c
 @@ -2602,12 +2602,11 @@ static int sfp_sm_mod_probe(struct sfp *

@@ -1,3 +1,20 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Sat, 15 Oct 2022 15:26:24 -0700
+Subject: [PATCH] net: phy: intel-xway: show the link speed in the default LED setup
+
+Without a leds node in the device tree, the driver sets LED0, LED1
+and LED2 to light on any link and to pulse on traffic. SmartRG boards
+with this PHY use the LEDs as link speed indicators.
+
+In this default setup, LED0 lights on a 1000 Mbit/s link and LED1 on
+a 10 or 100 Mbit/s link. LED2 stays off. No LED pulses on traffic. A
+device tree with a leds node keeps its own LED configuration.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/phy/intel-xway.c |   25 ++++++++++++++-----------
+ 1 file changed, 14 insertions(+), 11 deletions(-)
+
 --- a/drivers/net/phy/intel-xway.c
 +++ b/drivers/net/phy/intel-xway.c
 @@ -245,8 +245,6 @@ static int xway_gphy_rgmii_init(struct p

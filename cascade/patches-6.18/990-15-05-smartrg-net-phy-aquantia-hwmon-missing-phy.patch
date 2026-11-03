@@ -1,3 +1,20 @@
+From: Piotr Kubik <piotr.kubik@adtran.com>
+Date: Wed, 18 Jun 2025 17:15:04 +0200
+Subject: [PATCH] net: phy: aquantia: return -EAGAIN while the temperature is invalid
+
+While the valid bit of the temperature register is clear, the hwmon
+read returns -EBUSY. For each error other than -EAGAIN, the thermal
+core logs the first failure and lengthens the interval to the next
+check. After repeated failures, it disables the zone.
+
+Return -EAGAIN while the valid bit is clear, so that the thermal core
+reads the temperature again after its short recheck delay.
+
+Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
+---
+ drivers/net/phy/aquantia/aquantia_hwmon.c |    2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
 --- a/drivers/net/phy/aquantia/aquantia_hwmon.c
 +++ b/drivers/net/phy/aquantia/aquantia_hwmon.c
 @@ -104,7 +104,7 @@ static int aqr_hwmon_read(struct device

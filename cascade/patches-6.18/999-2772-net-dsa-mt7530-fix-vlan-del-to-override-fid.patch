@@ -1,7 +1,20 @@
-Subject: [PATCH] net-dsa-fix-vlan-del-to-override-fid
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 03 Nov 2026 13:44:23 -0800
+Subject: [PATCH] net: dsa: mt7530: keep the bridged FID when a VLAN member leaves
 
+When a port leaves a VLAN, the driver writes the VLAN entry again
+with the remaining members. The new entry has no FID, so the VLAN
+moves to FID 0, the FID of standalone ports. The driver keeps the STP
+state of bridged ports in FID 1, so these states no longer apply to
+the VLAN.
+
+Write the bridged FID into the entry, as the VLAN add does.
+
+The change comes from mtk-openwrt-feeds commit a21c4f1e6f80
+("[kernel-6.6][common][switch][Fix VLAN deletion to override the
+FID]").
 ---
- drivers/net/dsa/mt7530.c | 2 +-
+ drivers/net/dsa/mt7530.c |    2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 --- a/drivers/net/dsa/mt7530.c

@@ -14,9 +14,8 @@ for xconnect still.
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  net/bridge/br_switchdev.c |    3 +--
- net/bridge/br_vlan.c      |    2 +-
  net/dsa/user.c            |    3 +++
- 3 files changed, 5 insertions(+), 3 deletions(-)
+ 2 files changed, 4 insertions(+), 2 deletions(-)
 
 --- a/net/bridge/br_switchdev.c
 +++ b/net/bridge/br_switchdev.c

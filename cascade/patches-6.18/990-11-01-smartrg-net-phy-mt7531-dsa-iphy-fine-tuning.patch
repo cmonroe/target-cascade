@@ -1,12 +1,26 @@
-From 165c2cda38c9e283944a8d7a332cf0badfcf0059 Mon Sep 17 00:00:00 2001
-Date: Tue, 14 Jan 2025 13:59:31 +0800
-Subject: [PATCH] 999-2746-mt7531-dsa-iphy-fine-tuning
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 03 Nov 2026 13:44:23 -0800
+Subject: [PATCH] net: phy: mediatek: tune the MT7531 and MT7988 gigabit PHYs
 
+The MediaTek SDK tunes the analog front end and the DSP of the MT7531
+switch PHYs and of the MT7988 built-in gigabit PHYs. The mainline
+driver does not use these values. SmartRG follows the SoC vendor.
+
+Both PHY types get the SDK values for the line driver, the DAC delays
+and the timing recovery in gigabit slave mode. The MT7531 PHYs also
+get the SDK MLT3 shaper, the random update trigger and the EEE slave
+mode values. The MT7988 PHYs also get hardware auto downshift. The
+PHY core writes the pause and EEE advertisement again from its own
+state when it starts autonegotiation.
+
+The change comes from mtk-openwrt-feeds commit a42e04e4a3e5
+("[kernel-6.6][common][switch][Add fine-tuning for internal PHY in
+mt7531 dsa]").
 ---
- drivers/net/phy/mediatek/mtk-ge-soc.c  | 84 +++++++++++++++++++---
- drivers/net/phy/mediatek/mtk-ge.c      | 98 ++++++++++++++++++++++++++
- drivers/net/phy/mediatek/mtk-phy-lib.c |  9 +++
- drivers/net/phy/mediatek/mtk.h         |  7 ++
+ drivers/net/phy/mediatek/mtk-ge-soc.c  |   84 +++++++++++++++++--
+ drivers/net/phy/mediatek/mtk-ge.c      |   98 +++++++++++++++++++++++
+ drivers/net/phy/mediatek/mtk-phy-lib.c |    9 ++
+ drivers/net/phy/mediatek/mtk.h         |    7 +
  4 files changed, 188 insertions(+), 10 deletions(-)
 
 --- a/drivers/net/phy/mediatek/mtk-ge-soc.c

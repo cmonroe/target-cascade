@@ -1,10 +1,19 @@
 From 8069eaee6aac29b67a17a85e44ab46fdd714083e Mon Sep 17 00:00:00 2001
 From: Tim Hayes <tim.hayes@smartrg.com>
 Date: Wed, 16 Nov 2022 12:16:41 -0800
-Subject: [PATCH] OWRT-6281 mtk reg rd wr added
+Subject: [PATCH] net: dsa: mt7530: add debugfs access to the switch registers
 
+Debug of the switch on a running unit needs reads and writes of
+single switch registers. The regmap debugfs file of the switch only
+reads.
+
+The debugfs file mtkreg/regrdwr takes "regrd <reg>" or
+"regwr <reg> <val>", with hexadecimal values. The first read of the
+file after a regrd command reads the register, and later reads return
+the same value. After a regwr command, a read returns the written
+value. The file serves the last switch that the driver sets up.
 ---
- drivers/net/dsa/mt7530.c |   81 +++++++++++++++++++++++++++++++++++++++++++++++
+ drivers/net/dsa/mt7530.c |   81 +++++++++++++++++++++++++++++++++++++
  1 file changed, 81 insertions(+)
 
 --- a/drivers/net/dsa/mt7530.c

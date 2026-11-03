@@ -1,3 +1,24 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 12 Dec 2023 13:59:07 -0800
+Subject: [PATCH] net: phy: aquantia: set the LED registers from the device tree
+
+The driver writes the LED provisioning registers of the PHY only
+through the LED class. SmartRG boards with these PHYs need a
+board-specific function for each LED.
+
+The optional property marvell,led-config gives one raw register value
+for each of the three LEDs. Initialization writes the low 16 bits of
+each value into the LED provisioning registers. With fewer than three
+values, the driver writes nothing. The AQR111 does not register the
+LED class operations for brightness and hardware control. On the
+other PHYs, an LED trigger or a brightness write can change these
+registers again.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/phy/aquantia/aquantia_main.c |   34 ++++++++++++++++++---
+ 1 file changed, 30 insertions(+), 4 deletions(-)
+
 --- a/drivers/net/phy/aquantia/aquantia_main.c
 +++ b/drivers/net/phy/aquantia/aquantia_main.c
 @@ -13,6 +13,7 @@

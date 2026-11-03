@@ -1,10 +1,19 @@
 From f719858281c045cee2ef364761acd4a577adbef8 Mon Sep 17 00:00:00 2001
 From: Tim Hayes <tim.hayes@smartrg.com>
 Date: Fri, 28 Jul 2023 11:49:52 -0700
-Subject: [PATCH] OWRT-8586 xcon wan override
+Subject: [PATCH] net: bridge: let the xconnect bridge forward to and from the WAN port
 
+SmartOS joins the WAN port and LAN ports in an xconnect bridge. The
+bridge does not forward a frame in software when the switch already
+forwarded it in the same hardware domain. On the xconnect bridge,
+frames to and from the WAN port must always pass the bridge.
+
+The egress check of the bridge accepts these frames by name. The
+bridge name must sort at or after "br-xcon" in its first eight bytes.
+In addition, the name of the egress port or of the ingress device
+must sort at or after "wan".
 ---
- net/bridge/br_switchdev.c | 9 +++++++++
+ net/bridge/br_switchdev.c |    9 +++++++++
  1 file changed, 9 insertions(+)
 
 --- a/net/bridge/br_switchdev.c

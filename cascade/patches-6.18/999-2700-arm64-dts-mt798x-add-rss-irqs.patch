@@ -1,3 +1,24 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 03 Nov 2026 13:44:23 -0800
+Subject: [PATCH] arm64: dts: mediatek: mt7981b: add the ethernet PDMA interrupts
+
+The RSS support of the MediaTek SDK spreads the receive rings of the
+frame engine over four PDMA interrupts. With this support, the driver
+reads the interrupts of a node without interrupt-names by index. The
+first four entries are the PDMA interrupts, and the frame engine
+interrupts follow. The MT7981 ethernet node has no interrupt-names
+and lists only the frame engine interrupts, so the probe fails.
+
+Add the four PDMA interrupts, GIC SPI 189 to 192, before the frame
+engine interrupts.
+
+The change is the same as mtk-openwrt-feeds commit 9f344b71572b
+("[kernel-6.12][mt7986/81][dts][Add PDMA interrupts for RSS and
+HWLRO]").
+---
+ arch/arm64/boot/dts/mediatek/mt7981b.dtsi |    6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
 --- a/arch/arm64/boot/dts/mediatek/mt7981b.dtsi
 +++ b/arch/arm64/boot/dts/mediatek/mt7981b.dtsi
 @@ -438,7 +438,11 @@

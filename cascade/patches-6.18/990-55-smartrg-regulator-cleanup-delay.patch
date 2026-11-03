@@ -1,20 +1,24 @@
-When PSE controller registers during boot, PoE ports that are already
-enabled can be prematurely disabled by the regulator framework's
-late_initcall cleanup (~30 seconds after boot). This occurs when
-dependent hardware (e.g., switch firmware update) causes network
-interfaces to initialize after the regulator cleanup runs.
+From: Piotr Kubik <piotr.kubik@adtran.com>
+Date: Thu, 18 Dec 2025 10:04:31 +0100
+Subject: [PATCH] regulator: core: delay the cleanup of unused regulators to 180 s
 
-The regulator_init_complete() function disables all regulators with
-use_count == 0 that don't have always_on constraint. PSE regulators
-meet these criteria during the boot window, causing PoE devices to
-lose power. We cannot set always_on also as we'd like to disable
-PoE ports on a user request.
+The regulator core runs a cleanup 30 s after the late initcalls. The
+cleanup disables each enabled regulator that has a zero use count, is
+not always-on and allows a status change. A PSE controller registers
+its PoE ports as regulators. The PHY of a port takes its regulator
+when the PHY registers. If the switch driver probes late, for example
+after a switch firmware update, the PHYs register after the cleanup.
 
-Fix this by extending defer work time to 180s. At this point all
-used regulators should have their customers and use_count > 0.
+The cleanup then turns off PoE ports that are enabled, and the
+powered devices lose power. A delay of 180 s gives the PHYs more time
+to register. Always-on is not an option for the PSE regulators,
+because a user must be able to disable a PoE port.
 
 Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 ---
+ drivers/regulator/core.c |    2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
 --- a/drivers/regulator/core.c
 +++ b/drivers/regulator/core.c
 @@ -6624,7 +6624,7 @@ static int __init regulator_init_complet
