@@ -117,7 +117,7 @@ register. Read-backs confirmed both.
 
 ### Root cause
 
-Not known. `mtk_common_reg_write()` in patch 990-41 returns `-EFAULT` only when
+Not known. `mtk_common_reg_write()` in patch 990-40-02 returns `-EFAULT` only when
 `sscanf()` finds no command or an unknown command, and neither applies to
 these writes. The unit has no `strace`, so the system call was not traced.
 
@@ -215,7 +215,7 @@ with the frame that the host sends in tag_8021q mode.
 **Status:** Open question, no unit. Recorded on 2026-10-26 after the work on
 SDG-10260.
 
-Patch 990-44 adds the EN7581 to the switches that get the trap CPU port in
+Patch 990-40-05 adds the EN7581 to the switches that get the trap CPU port in
 `MT753X_MFC`, in `mt753x_conduit_state_change()`. The mt7530 driver treats the
 AN7583 like the EN7581 in the other places: the CPU port map in `MT7531_CFC`,
 and the setup path. So the AN7583 probably discards trapped BPDUs in the same
@@ -225,7 +225,7 @@ way. Nobody tested it, and the lab has no AN7583 unit.
 
 On an AN7583 unit, put two switch ports in a VLAN-aware bridge with STP. Read
 `RxFiltering`, the `received tcn bpdu` lines and `MT753X_MFC` bits 7:0. If the
-fault shows, add `ID_AN7583` to the list in patch 990-44, and test again,
+fault shows, add `ID_AN7583` to the list in patch 990-40-05, and test again,
 also with a cable between two ports. The `airoha` target of OpenWrt needs the
 patch in its own patch directory too.
 

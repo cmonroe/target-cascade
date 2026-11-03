@@ -15,7 +15,7 @@ in `cascade/Makefile`; there are no core `include/` changes.
 4. upstream airoha `patches-6.18` minus `AIROHA_SKIP`
    (`platform/upstream-airoha/`); the skip list is in
    `cascade/Makefile` and currently drops `901-snand-mtk-bmt-support.patch`
-   (identical change already applied by mediatek `330-*`) plus four
+   (identical change already applied by mediatek `330-*`) plus three
    patches whose content is carried rebased in the `994-*` series
 5. `cascade/patches-6.18` (`platform/cascade/`), series:
    - `990-*` SmartRG mediatek/cross-subsystem
@@ -26,6 +26,8 @@ in `cascade/Makefile`; there are no core `include/` changes.
      target-airoha feed (same numbering as there)
    - `994-*` reserved: upstream-airoha patches rebased out via
      AIROHA_SKIP
+   - `995-*` Airoha vendor patches that the vendor numbers 995
+     (reserved for the airoha-feed-refresh workflow)
    - `999-*` MTK SDK backports
 
 ## Kernel config composition
