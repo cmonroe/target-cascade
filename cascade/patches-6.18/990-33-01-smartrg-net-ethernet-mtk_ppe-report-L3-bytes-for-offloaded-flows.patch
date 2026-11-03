@@ -22,7 +22,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.h
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.h
-@@ -316,6 +316,7 @@ struct mtk_flow_entry {
+@@ -318,6 +318,7 @@ struct mtk_flow_entry {
  	s8 wed_index;
  	s8 rx_wed_index;
  	u8 ppe_index;

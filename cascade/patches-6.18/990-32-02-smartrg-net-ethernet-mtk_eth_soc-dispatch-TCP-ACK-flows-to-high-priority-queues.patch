@@ -25,7 +25,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-@@ -1615,6 +1615,26 @@ static inline u32 mtk_get_ib2_multicast_
+@@ -1624,6 +1624,26 @@ static inline u32 mtk_get_ib2_multicast_
  	return MTK_FOE_IB2_MULTICAST;
  }
  
@@ -88,7 +88,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return false;
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.h
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.h
-@@ -419,6 +419,7 @@ int mtk_foe_entry_set_wdma(struct mtk_et
+@@ -421,6 +421,7 @@ int mtk_foe_entry_set_wdma(struct mtk_et
  			   bool amsdu_en);
  int mtk_foe_entry_set_queue(struct mtk_eth *eth, struct mtk_foe_entry *entry,
  			    unsigned int queue);
@@ -96,7 +96,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  int mtk_foe_entry_commit(struct mtk_ppe *ppe, struct mtk_flow_entry *entry);
  void mtk_foe_entry_clear(struct mtk_ppe *ppe, struct mtk_flow_entry *entry);
  void mtk_foe_entry_unbind(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
-@@ -428,5 +429,8 @@ int mtk_foe_entry_flow_idle(struct mtk_p
+@@ -430,5 +431,8 @@ int mtk_foe_entry_flow_idle(struct mtk_p
  int mtk_ppe_debugfs_init(struct mtk_ppe *ppe, int index);
  void mtk_foe_entry_get_stats(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
  			     int *idle);

@@ -113,7 +113,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (entry->type == MTK_FLOW_TYPE_L2)
  		mtk_flow_entry_update_l2(ppe, entry);
  	else
-@@ -1069,6 +1088,7 @@ mtk_foe_entry_commit_subflow(struct mtk_
+@@ -1073,6 +1092,7 @@ mtk_foe_entry_commit_subflow(struct mtk_
  		return;
  
  	flow_info->type = MTK_FLOW_TYPE_L2_SUBFLOW;
@@ -121,7 +121,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	flow_info->hash = hash;
  	flow_info->wed_index = entry->wed_index;
  	flow_info->wcid = entry->wcid;
-@@ -1112,12 +1132,11 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+@@ -1116,12 +1136,11 @@ void __mtk_ppe_check_skb(struct mtk_ppe
  	const struct mtk_soc_data *soc = ppe->eth->soc;
  	struct hlist_head *head = &ppe->foe_flow[hash / soc->hash_offset];
  	struct mtk_foe_entry *hwe = mtk_foe_get_entry(ppe, hash);
@@ -135,7 +135,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int entry_len;
  	int dscp;
  	u8 *tag;
-@@ -1133,36 +1152,44 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+@@ -1137,36 +1156,44 @@ void __mtk_ppe_check_skb(struct mtk_ppe
  	dscp = mtk_ppe_skb_dscp(skb);
  
  	hlist_for_each_entry_safe(entry, n, head, list) {
@@ -205,7 +205,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	ether_addr_copy(key.dest_mac, eh->h_dest);
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.h
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.h
-@@ -305,6 +305,7 @@ struct mtk_flow_entry {
+@@ -307,6 +307,7 @@ struct mtk_flow_entry {
  		struct {
  			struct hlist_node list;
  			struct hlist_node l2_list;

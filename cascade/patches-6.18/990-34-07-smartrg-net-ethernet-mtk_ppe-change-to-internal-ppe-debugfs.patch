@@ -16,7 +16,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -6249,6 +6249,7 @@ static int mtk_probe(struct platform_dev
+@@ -6241,6 +6241,7 @@ static int mtk_probe(struct platform_dev
  		}
  
  		mtk_eth_dbg_init(eth);
@@ -26,7 +26,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	/* we run 2 devices on the same DMA ring so we need a dummy device
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
-@@ -1326,6 +1326,7 @@ struct mtk_ppe *mtk_ppe_init(struct mtk_
+@@ -1330,6 +1330,7 @@ struct mtk_ppe *mtk_ppe_init(struct mtk_
  	ppe->eth = eth;
  	ppe->dev = dev;
  	ppe->version = eth->soc->offload_version;
@@ -34,7 +34,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	ppe->accounting = accounting;
  
  	foe = dmam_alloc_coherent(ppe->dev,
-@@ -1361,8 +1362,6 @@ struct mtk_ppe *mtk_ppe_init(struct mtk_
+@@ -1365,8 +1366,6 @@ struct mtk_ppe *mtk_ppe_init(struct mtk_
  		ppe->acct_table = acct;
  	}
  
@@ -45,7 +45,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  err_free_l2_flows:
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.h
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.h
-@@ -347,7 +347,7 @@ struct mtk_ppe {
+@@ -349,7 +349,7 @@ struct mtk_ppe {
  	struct device *dev;
  	void __iomem *base;
  	int version;
@@ -54,7 +54,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	bool accounting;
  
  	void *foe_table;
-@@ -428,7 +428,7 @@ void mtk_foe_entry_unbind(struct mtk_ppe
+@@ -430,7 +430,7 @@ void mtk_foe_entry_unbind(struct mtk_ppe
  			  bool rx, const struct mtk_flow_match *match);
  int mtk_foe_entry_flow_idle(struct mtk_ppe *ppe, struct mtk_flow_entry *entry,
  			    bool rx, const struct mtk_flow_match *match);
