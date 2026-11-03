@@ -33,7 +33,7 @@ Signed-off-by: Hoang Viet Pham <hoang.pham@adtran.com>
 ---
 --- a/drivers/net/ethernet/airoha/airoha_npu.c
 +++ b/drivers/net/ethernet/airoha/airoha_npu.c
-@@ -493,7 +493,7 @@ static int airoha_npu_wlan_msg_send(stru
+@@ -392,7 +392,7 @@ int airoha_npu_wlan_msg_send(struct airo
  	struct wlan_mbox_data *wlan_data;
  	int err, len;
  
@@ -42,7 +42,7 @@ Signed-off-by: Hoang Viet Pham <hoang.pham@adtran.com>
  	wlan_data = kzalloc(len, gfp);
  	if (!wlan_data)
  		return -ENOMEM;
-@@ -516,7 +516,7 @@ static int airoha_npu_wlan_msg_get(struc
+@@ -415,7 +415,7 @@ int airoha_npu_wlan_msg_get(struct airoh
  	struct wlan_mbox_data *wlan_data;
  	int err, len;
  
