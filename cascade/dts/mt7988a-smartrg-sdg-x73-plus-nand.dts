@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Copyright (C) 2026 SmartRG Inc.
+ *
+ * SDG-X73-Plus-NAND, engnum 798: the SDG-X73-Plus board booted from its
+ * SPI NAND, the development stand-in for the raw-NAND SKU. The eMMC is
+ * off, so the factory and mfginfo cells come from UBI volumes, and the
+ * memory is capped at the 512 MiB the SKU has.
+ */
+
+#include "mt7988a-smartrg-sdg-x73-plus.dtsi"
+#include "mt7988-smartrg-radio-mt7995.dtsi"
+
+/ {
+	model = "SmartRG SDG X73 Plus NAND";
+	compatible = "smartrg,sdg-x73-plus-nand", "smartrg,sdg-x73-plus", "mediatek,mt7988a";
+
+	chosen {
+		linux,usable-memory-range = <0x0 0x40000000 0x0 0x20000000>;
+	};
+};
+
+&mmc0 {
+	status = "disabled";
+};
+
+&pio {
+	spi0_flash_pins: spi0-flash-pins {
+		mux {
+			function = "spi";
+			groups = "spi0", "spi0_wp_hold";
+		};
+	};
+};
+
+&spi0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi0_flash_pins>;
+	status = "okay";
+
+	spi_nand: flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		spi-max-frequency = <52000000>;
+		spi-tx-bus-width = <4>;
+		spi-rx-bus-width = <4>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			/* Writable: nflash-manage.sh updates the BL2 copies in the field. */
+			partition@0 {
+				label = "bl2";
+				reg = <0x0 0x200000>;
+			};
+
+			ubi_part: partition@200000 {
+				label = "ubi";
+				reg = <0x200000 0x1fe00000>;
+				compatible = "linux,ubi";
+			};
+		};
+	};
+};
+
+#include "mt798x-smartrg-factory-ubi-mt7995.dtsi"

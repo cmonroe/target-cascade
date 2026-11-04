@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: (GPL-2.0 OR MIT)
+/*
+ * Copyright (C) 2026 SmartRG Inc.
+ *
+ * The factory and mfginfo cells of a raw-NAND SKU with the MT7995 radio:
+ * the cells of mt798x-smartrg-factory.dtsi and -mt7995.dtsi, on the UBI
+ * volumes factory and mfginfo in place of the eMMC block partitions. The
+ * kernel exposes a UBI volume as an nvmem device when its node carries
+ * an nvmem-layout. Include this file after the node that carries the
+ * ubi_part label, because dtc needs the label before this file extends it.
+ */
+
+&ubi_part {
+	volumes {
+		ubi-volume-factory {
+			volname = "factory";
+
+			factory_layout: nvmem-layout {
+				compatible = "fixed-layout";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				eeprom_factory_0: eeprom@0 {
+					reg = <0x0 0x1e00>;
+				};
+
+				/* mt7995 precal data size */
+				precal_factory_1e10: precal@1e10 {
+					reg = <0x1e10 0xee434>;
+				};
+			};
+		};
+
+		ubi-volume-mfginfo {
+			volname = "mfginfo";
+
+			nvmem-layout {
+				compatible = "adtran,mfginfo";
+
+				macaddr: mfg-mac {
+					#nvmem-cell-cells = <1>;
+				};
+			};
+		};
+	};
+};

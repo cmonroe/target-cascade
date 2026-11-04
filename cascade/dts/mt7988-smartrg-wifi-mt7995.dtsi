@@ -3,50 +3,12 @@
  * Copyright (C) 2026 SmartRG Inc.
  * Author: Chad Monroe <chad.monroe@smartrg.com>
  *
- * MT7995 tri-band radio: main function and radio node on pcie0 with
- * the matching mt7995 factory precal. Consumers set the pcie0
+ * MT7995 tri-band radio on an eMMC board: the radio node of
+ * mt7988-smartrg-radio-mt7995.dtsi with the matching mt7995 factory
+ * precal from the eMMC factory partition. Consumers set the pcie0
  * pinctrl and wire up the second PCIe function and module reset;
  * board routing differs (pcie3 on SDG-8733A, pcie1 on SDG-X73-Plus).
  */
 
 #include "mt798x-smartrg-factory-mt7995.dtsi"
-
-&pcie0 {
-	status = "okay";
-
-	pcie@0,0 {
-		reg = <0x0000 0 0 0 0>;
-		#address-cells = <3>;
-		#size-cells = <2>;
-
-		radio0: mt7996@0,0 {
-			reg = <0x0000 0 0 0 0>;
-			#address-cells = <1>;
-			#size-cells = <0>;
-			nvmem-cells = <&eeprom_factory_0>, <&precal_factory_1e10>;
-			nvmem-cell-names = "eeprom", "precal";
-			ieee80211-freq-limit = <2400000 2500000>, <5170000 5835000>, <5945000 7125000>;
-
-			band@0 {
-				/* 2.4 GHz */
-				reg = <0>;
-				nvmem-cells = <&macaddr 0x4>;
-				nvmem-cell-names = "mac-address";
-			};
-
-			band@1 {
-				/* 5 GHz */
-				reg = <1>;
-				nvmem-cells = <&macaddr 0xa>;
-				nvmem-cell-names = "mac-address";
-			};
-
-			band@2 {
-				/* 6 GHz */
-				reg = <2>;
-				nvmem-cells = <&macaddr 0x6>;
-				nvmem-cell-names = "mac-address";
-			};
-		};
-	};
-};
+#include "mt7988-smartrg-radio-mt7995.dtsi"

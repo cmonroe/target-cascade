@@ -41,6 +41,7 @@ define Device/polecat
   DEVICE_DTS += mt7988a-smartrg-SDG-8713
   DEVICE_DTS += mt7988a-smartrg-SDG-8713v
   DEVICE_DTS += mt7988a-smartrg-sdg-x73-plus
+  DEVICE_DTS += mt7988a-smartrg-sdg-x73-plus-nand
   DEVICE_DTS += mt7987a-smartrg-SDG-8712
   DEVICE_DTS += mt7987a-smartrg-SDG-8712v
   DEVICE_DTS += mt7987a-smartrg-SDG-8732
@@ -107,6 +108,7 @@ define Build/SrgFit
 		-i "SDG-8713" -d $(KDIR)/image-mt7988a-smartrg-SDG-8713.dtb.lzma -C lzma -h "crc32" -h "sha1" \
 		-i "SDG-8713v" -d $(KDIR)/image-mt7988a-smartrg-SDG-8713v.dtb.lzma -C lzma -h "crc32" -h "sha1" \
 		-i "SDG-X73-Plus" -d $(KDIR)/image-mt7988a-smartrg-sdg-x73-plus.dtb.lzma -C lzma -h "crc32" -h "sha1" \
+		-i "SDG-X73-Plus-NAND" -d $(KDIR)/image-mt7988a-smartrg-sdg-x73-plus-nand.dtb.lzma -C lzma -h "crc32" -h "sha1" \
 		-i "SDG-8712" -d $(KDIR)/image-mt7987a-smartrg-SDG-8712.dtb.lzma -C lzma -h "crc32" -h "sha1" \
 		-i "SDG-8712v" -d $(KDIR)/image-mt7987a-smartrg-SDG-8712v.dtb.lzma -C lzma -h "crc32" -h "sha1" \
 		-i "SDG-8732" -d $(KDIR)/image-mt7987a-smartrg-SDG-8732.dtb.lzma -C lzma -h "crc32" -h "sha1" \
@@ -156,6 +158,7 @@ define Build/SrgFit
 		-c "601" -K k2 -R rdisk -D "SDG-P73v-Ultra" \
 		-c "1600" -K k2 -R rdisk -D "SDG-P72v-Plus-Eth" \
 		-c "1601" -K k2 -R rdisk -D "SDG-P73v-Ultra-Eth" \
+		-c "798" -K k1 -R rdisk -D "SDG-X73-Plus-NAND" -T "smartrg,sdg-x73-plus-nand" \
 		-c "799" -K k1 -R rdisk -D "SDG-8712v" -T "smartrg,sdg-8712v"
 
 	PATH=$(LINUX_DIR)/scripts/dtc:$(PATH) mkimage -f $@.its $@.new

@@ -1,0 +1,82 @@
+From: Scott Iveland <scott.iveland@smartrg.com>
+Date: Tue, 27 Oct 2026 15:55:29 -0700
+Subject: [PATCH] mtd: spinand: winbond: add W25N04LV
+
+The part answers the JEDEC ID EF 8B 23, which no entry knows, so the
+probe fails and the chip never appears as an mtd device. Its
+organization is 4 KiB pages with 256 bytes of OOB, 64 pages per block,
+2048 blocks and an on-die ECC of 8 bits per 512 bytes, as the chip's
+CASN page and the vendor driver report. Winbond has not published a
+datasheet for it, so the OOB layout and the ECC status scheme follow
+the KV family pattern, and the free area stays in the lower half of
+the OOB, clear of the parity bytes.
+---
+ drivers/mtd/nand/spi/winbond.c |   43 +++++++++++++++++++++++++++++++
+ 1 file changed, 43 insertions(+)
+
+--- a/drivers/mtd/nand/spi/winbond.c
++++ b/drivers/mtd/nand/spi/winbond.c
+@@ -166,6 +166,35 @@
+ 	return 0;
+ }
+ 
++/*
++ * W25N04LV: 4 KiB pages with 256 bytes of OOB. The layout follows the KV
++ * family pattern per 512-byte ECC step; the datasheet of the part is not
++ * public, so the free area stays in the lower half, clear of the parity.
++ */
++static int w25n04lv_ooblayout_ecc(struct mtd_info *mtd, int section,
++				  struct mtd_oob_region *region)
++{
++	if (section > 7)
++		return -ERANGE;
++
++	region->offset = 128 + (16 * section);
++	region->length = 13;
++
++	return 0;
++}
++
++static int w25n04lv_ooblayout_free(struct mtd_info *mtd, int section,
++				   struct mtd_oob_region *region)
++{
++	if (section > 7)
++		return -ERANGE;
++
++	region->offset = (16 * section) + 2;
++	region->length = 14;
++
++	return 0;
++}
++
+ static const struct mtd_ooblayout_ops w25n01kv_ooblayout = {
+ 	.ecc = w25n01kv_ooblayout_ecc,
+ 	.free = w25n02kv_ooblayout_free,
+@@ -176,6 +205,11 @@
+ 	.free = w25n02kv_ooblayout_free,
+ };
+ 
++static const struct mtd_ooblayout_ops w25n04lv_ooblayout = {
++	.ecc = w25n04lv_ooblayout_ecc,
++	.free = w25n04lv_ooblayout_free,
++};
++
+ static int w25n01jw_ooblayout_ecc(struct mtd_info *mtd, int section,
+ 				  struct mtd_oob_region *region)
+ {
+@@ -545,6 +579,15 @@
+ 					      &update_cache_variants),
+ 		     0,
+ 		     SPINAND_ECCINFO(&w25n02kv_ooblayout, w25n02kv_ecc_get_status)),
++	SPINAND_INFO("W25N04LV", /* 4 KiB pages, 256 B OOB */
++		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_DUMMY, 0x8b, 0x23),
++		     NAND_MEMORG(1, 4096, 256, 64, 2048, 40, 1, 1, 1),
++		     NAND_ECCREQ(8, 512),
++		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
++					      &write_cache_variants,
++					      &update_cache_variants),
++		     0,
++		     SPINAND_ECCINFO(&w25n04lv_ooblayout, w25n02kv_ecc_get_status)),
+ };
+ 
+ static int winbond_spinand_init(struct spinand_device *spinand)
