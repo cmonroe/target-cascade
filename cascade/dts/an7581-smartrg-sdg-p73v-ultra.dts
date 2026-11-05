@@ -141,13 +141,13 @@
 		pon_red {
 			color = <LED_COLOR_ID_RED>;
 			function = "pon";
-			gpios = <&en7581_pinctrl 15 GPIO_ACTIVE_HIGH>;
+			gpios = <&en7581_pinctrl 15 GPIO_ACTIVE_LOW>;
 		};
 
 		pon_white {
 			color = <LED_COLOR_ID_WHITE>;
 			function = "pon";
-			gpios = <&en7581_pinctrl 16 GPIO_ACTIVE_HIGH>;
+			gpios = <&en7581_pinctrl 16 GPIO_ACTIVE_LOW>;
 		};
 
 		lan2_amber {
