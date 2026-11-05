@@ -1,0 +1,438 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Wed, 04 Nov 2026 13:02:42 -0800
+Subject: [PATCH] PCI: mediatek-gen3: reset a WiFi module and retrain its links
+
+The gen3 PCIe controller pulses the WiFi reset GPIO only at probe and
+resume, so a WiFi driver cannot reset its module. Some modules do not
+recover from a reset of their WiFi subsystem alone.
+
+An exported call resets the module of a set of PCI functions, trains
+each link again and restores each function. The caller loads the saved
+state, because a function that does not answer has no config to save.
+Each function must answer within 1 s, because the caller holds RTNL or
+its driver mutex across several tries. The call does not wait for the
+config access lock of a root port. A driver removal enters the call
+with the device lock held, and the PCI core takes these locks in the
+other order. A root port reports no error while its link is down by
+command, because the AER service shares its interrupt and otherwise
+resets the port.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/pci/controller/pcie-mediatek-gen3.c |  376 +++++++++++++++++++++++++---
+ 1 file changed, 343 insertions(+), 33 deletions(-)
+
+--- a/drivers/pci/controller/pcie-mediatek-gen3.c
++++ b/drivers/pci/controller/pcie-mediatek-gen3.c
+@@ -20,6 +20,7 @@
+ #include <linux/mfd/syscon.h>
+ #include <linux/module.h>
+ #include <linux/msi.h>
++#include <linux/mutex.h>
+ #include <linux/of_device.h>
+ #include <linux/of_pci.h>
+ #include <linux/pci.h>
+@@ -411,6 +412,51 @@ static void mtk_pcie_enable_msi(struct m
+ 	writel_relaxed(val, pcie->base + PCIE_INT_ENABLE_REG);
+ }
+ 
++static int mtk_pcie_link_wait(struct mtk_gen3_pcie *pcie)
++{
++	int err;
++	u32 val;
++
++	/*
++	 * Let the RC settle after the final reset-register write before
++	 * polling the link. Without this short delay the LTSSM occasionally
++	 * stays wedged at detect.quiet for longer than PCI_PM_D3COLD_WAIT on
++	 * MT7988A, and the link wait times out with -ETIMEDOUT.
++	 */
++	usleep_range(1000, 2000);
++
++	/* Check if the link is up or not */
++	err = readl_poll_timeout(pcie->base + PCIE_LINK_STATUS_REG, val,
++				 !!(val & PCIE_PORT_LINKUP), 20,
++				 PCI_PM_D3COLD_WAIT * USEC_PER_MSEC);
++	if (err) {
++		const char *ltssm_state;
++		int ltssm_index;
++
++		val = readl_relaxed(pcie->base + PCIE_LTSSM_STATUS_REG);
++		ltssm_index = PCIE_LTSSM_STATE(val);
++		ltssm_state = ltssm_index >= ARRAY_SIZE(ltssm_str) ?
++			      "Unknown state" : ltssm_str[ltssm_index];
++		dev_err(pcie->dev,
++			"PCIe link down, current LTSSM state: %s (%#x)\n",
++			ltssm_state, val);
++	}
++
++	return err;
++}
++
++/* The module needs T_PVPERL with PERST# asserted after its power returns */
++static void mtk_pcie_wifi_reset_pulse(struct mtk_gen3_pcie *pcie)
++{
++	dev_info(pcie->dev, "assert WiFi reset pin\n");
++	gpiod_set_value_cansleep(pcie->wifi_reset, 1);
++	msleep(pcie->wifi_reset_delay_ms);
++	dev_info(pcie->dev, "deassert WiFi reset pin\n");
++	gpiod_set_value_cansleep(pcie->wifi_reset, 0);
++	msleep(max_t(u32, pcie->wifi_deassert_delay_ms, PCIE_T_PVPERL_MS));
++	dev_info(pcie->dev, "WiFi reset pin done\n");
++}
++
+ static int mtk_pcie_startup_port(struct mtk_gen3_pcie *pcie)
+ {
+ 	struct resource_entry *entry;
+@@ -472,15 +518,8 @@ static int mtk_pcie_startup_port(struct
+ 	val |= PCIE_DISABLE_DVFSRC_VLT_REQ;
+ 	writel_relaxed(val, pcie->base + PCIE_MISC_CTRL_REG);
+ 
+-	if (!IS_ERR_OR_NULL(pcie->wifi_reset)) {
+-		dev_info(pcie->dev, "assert WiFi reset pin\n");
+-		gpiod_set_value_cansleep(pcie->wifi_reset, 1);
+-		msleep(pcie->wifi_reset_delay_ms);
+-		dev_info(pcie->dev, "deassert WiFi reset pin\n");
+-		gpiod_set_value_cansleep(pcie->wifi_reset, 0);
+-		msleep(pcie->wifi_deassert_delay_ms);
+-		dev_info(pcie->dev, "WiFi reset pin done\n");
+-	}
++	if (!IS_ERR_OR_NULL(pcie->wifi_reset))
++		mtk_pcie_wifi_reset_pulse(pcie);
+ 
+ 	/*
+ 	 * Airoha EN7581 has a hw bug asserting/releasing PCIE_PE_RSTB signal
+@@ -510,31 +549,9 @@ static int mtk_pcie_startup_port(struct
+ 		writel_relaxed(val, pcie->base + PCIE_RST_CTRL_REG);
+ 	}
+ 
+-	/*
+-	 * Let the RC settle after the final reset-register write before
+-	 * polling the link. Without this short delay the LTSSM occasionally
+-	 * stays wedged at detect.quiet for longer than PCI_PM_D3COLD_WAIT on
+-	 * MT7988A, and probe times out with -ETIMEDOUT.
+-	 */
+-	usleep_range(1000, 2000);
+-
+-	/* Check if the link is up or not */
+-	err = readl_poll_timeout(pcie->base + PCIE_LINK_STATUS_REG, val,
+-				 !!(val & PCIE_PORT_LINKUP), 20,
+-				 PCI_PM_D3COLD_WAIT * USEC_PER_MSEC);
+-	if (err) {
+-		const char *ltssm_state;
+-		int ltssm_index;
+-
+-		val = readl_relaxed(pcie->base + PCIE_LTSSM_STATUS_REG);
+-		ltssm_index = PCIE_LTSSM_STATE(val);
+-		ltssm_state = ltssm_index >= ARRAY_SIZE(ltssm_str) ?
+-			      "Unknown state" : ltssm_str[ltssm_index];
+-		dev_err(pcie->dev,
+-			"PCIe link down, current LTSSM state: %s (%#x)\n",
+-			ltssm_state, val);
++	err = mtk_pcie_link_wait(pcie);
++	if (err)
+ 		return err;
+-	}
+ 
+ 	mtk_pcie_enable_msi(pcie);
+ 
+@@ -1325,6 +1342,299 @@ static int mtk_pcie_turn_off_link(struct
+ 				   50 * USEC_PER_MSEC);
+ }
+ 
++#define MTK_PCIE_WIFI_FUNCS_MAX		4
++#define MTK_PCIE_WIFI_READY_MS		1000
++
++struct mtk_pcie_wifi_port {
++	struct mtk_gen3_pcie *pcie;
++	struct pci_dev *root;
++	u16 aer;
++	u16 devctl;
++	u32 aer_cmd;
++	u32 uncor_mask;
++	u32 cor_mask;
++};
++
++struct mtk_pcie_wifi_reset {
++	struct mtk_pcie_wifi_port ports[MTK_PCIE_WIFI_FUNCS_MAX];
++	unsigned int num_ports;
++	struct mtk_gen3_pcie *owner;
++};
++
++static DEFINE_MUTEX(mtk_pcie_wifi_reset_lock);
++
++static void mtk_pcie_perst_set(struct mtk_gen3_pcie *pcie, bool assert)
++{
++	u32 val;
++
++	val = readl_relaxed(pcie->base + PCIE_RST_CTRL_REG);
++	if (assert)
++		val |= PCIE_PE_RSTB;
++	else
++		val &= ~PCIE_PE_RSTB;
++	writel_relaxed(val, pcie->base + PCIE_RST_CTRL_REG);
++}
++
++/*
++ * The AER service shares its interrupt with the bandwidth and PME services,
++ * so the link change at the reset pin makes the AER core read the root port
++ * status with the Root Error Command cleared. A root port that reports no
++ * error of its own is not an error source for the AER core.
++ */
++static void mtk_pcie_aer_mask(struct mtk_pcie_wifi_port *port)
++{
++	struct pci_dev *root = port->root;
++	u32 root_sta, uncor, cor;
++
++	pcie_capability_read_word(root, PCI_EXP_DEVCTL, &port->devctl);
++	pcie_capability_clear_word(root, PCI_EXP_DEVCTL, PCI_EXP_AER_FLAGS);
++
++	port->aer = pci_find_ext_capability(root, PCI_EXT_CAP_ID_ERR);
++	if (!port->aer)
++		return;
++
++	/* The restore clears these, and they may record the original failure */
++	pci_read_config_dword(root, port->aer + PCI_ERR_ROOT_STATUS, &root_sta);
++	pci_read_config_dword(root, port->aer + PCI_ERR_UNCOR_STATUS, &uncor);
++	pci_read_config_dword(root, port->aer + PCI_ERR_COR_STATUS, &cor);
++	if (root_sta || uncor || cor)
++		pci_info(root, "AER status before WiFi module reset: root %#x uncor %#x cor %#x\n",
++			 root_sta, uncor, cor);
++
++	pci_read_config_dword(root, port->aer + PCI_ERR_UNCOR_MASK,
++			      &port->uncor_mask);
++	pci_write_config_dword(root, port->aer + PCI_ERR_UNCOR_MASK,
++			       port->uncor_mask | PCI_ERR_UNC_SURPDN);
++	pci_read_config_dword(root, port->aer + PCI_ERR_COR_MASK,
++			      &port->cor_mask);
++	pci_write_config_dword(root, port->aer + PCI_ERR_COR_MASK,
++			       port->cor_mask | PCI_ERR_COR_RCVR);
++	pci_read_config_dword(root, port->aer + PCI_ERR_ROOT_COMMAND,
++			      &port->aer_cmd);
++	pci_write_config_dword(root, port->aer + PCI_ERR_ROOT_COMMAND, 0);
++}
++
++static void mtk_pcie_aer_status_clear(struct pci_dev *root, int pos)
++{
++	u32 status;
++
++	pci_read_config_dword(root, pos, &status);
++	pci_write_config_dword(root, pos, status);
++}
++
++static void mtk_pcie_aer_restore(struct mtk_pcie_wifi_port *port)
++{
++	struct pci_dev *root = port->root;
++
++	if (port->aer) {
++		mtk_pcie_aer_status_clear(root, port->aer + PCI_ERR_COR_STATUS);
++		mtk_pcie_aer_status_clear(root, port->aer + PCI_ERR_UNCOR_STATUS);
++		mtk_pcie_aer_status_clear(root, port->aer + PCI_ERR_ROOT_STATUS);
++		pci_write_config_dword(root, port->aer + PCI_ERR_UNCOR_MASK,
++				       port->uncor_mask);
++		pci_write_config_dword(root, port->aer + PCI_ERR_COR_MASK,
++				       port->cor_mask);
++		pci_write_config_dword(root, port->aer + PCI_ERR_ROOT_COMMAND,
++				       port->aer_cmd);
++	}
++
++	pcie_capability_write_word(root, PCI_EXP_DEVSTA,
++				   PCI_EXP_DEVSTA_CED | PCI_EXP_DEVSTA_NFED |
++				   PCI_EXP_DEVSTA_FED | PCI_EXP_DEVSTA_URD);
++	pcie_capability_set_word(root, PCI_EXP_DEVCTL,
++				 port->devctl & PCI_EXP_AER_FLAGS);
++}
++
++static int mtk_pcie_wifi_port_add(struct mtk_pcie_wifi_reset *reset,
++				  struct pci_dev *pdev)
++{
++	struct pci_host_bridge *host = pci_find_host_bridge(pdev->bus);
++	struct mtk_pcie_wifi_port *port;
++	struct mtk_gen3_pcie *pcie;
++	unsigned int i;
++
++	if (host->ops != &mtk_pcie_ops || !pdev->bus->self ||
++	    pci_pcie_type(pdev->bus->self) != PCI_EXP_TYPE_ROOT_PORT)
++		return -ENODEV;
++
++	pcie = pci_host_bridge_priv(host);
++	if (pcie->soc->flags & SKIP_PCIE_RSTB)
++		return -EOPNOTSUPP;
++
++	for (i = 0; i < reset->num_ports; i++) {
++		if (reset->ports[i].pcie == pcie)
++			return 0;
++	}
++
++	port = &reset->ports[reset->num_ports++];
++	port->pcie = pcie;
++	port->root = pdev->bus->self;
++
++	if (IS_ERR_OR_NULL(pcie->wifi_reset))
++		return 0;
++
++	if (reset->owner)
++		return -ENODEV;
++
++	reset->owner = pcie;
++
++	return 0;
++}
++
++static int mtk_pcie_wifi_ports_get(struct pci_dev **pdevs, unsigned int count,
++				   struct mtk_pcie_wifi_reset *reset)
++{
++	unsigned int i, j;
++	int err;
++
++	if (!count || count > MTK_PCIE_WIFI_FUNCS_MAX)
++		return -EINVAL;
++
++	reset->num_ports = 0;
++	reset->owner = NULL;
++	for (i = 0; i < count; i++) {
++		if (!pdevs[i]->state_saved)
++			return -EINVAL;
++
++		/* A second config access lock on one device never returns */
++		for (j = 0; j < i; j++) {
++			if (pdevs[j] == pdevs[i])
++				return -EINVAL;
++		}
++
++		err = mtk_pcie_wifi_port_add(reset, pdevs[i]);
++		if (err)
++			return err;
++	}
++
++	return reset->owner ? 0 : -ENODEV;
++}
++
++static int mtk_pcie_wifi_func_wait(struct pci_dev *pdev)
++{
++	u32 expect = pdev->vendor | ((u32)pdev->device << 16);
++	u32 id = 0;
++
++	/* A zero timeout makes an RRS answer return at once */
++	if (!poll_timeout_us(pci_bus_read_dev_vendor_id(pdev->bus, pdev->devfn,
++							&id, 0),
++			     id == expect, 20 * USEC_PER_MSEC,
++			     MTK_PCIE_WIFI_READY_MS * USEC_PER_MSEC, false))
++		return 0;
++
++	pci_err(pdev, "not ready after WiFi module reset: id %#x\n", id);
++
++	return -ENOTTY;
++}
++
++static int mtk_pcie_wifi_funcs_restore(struct pci_dev **pdevs,
++				       unsigned int count)
++{
++	unsigned int i;
++	int err = 0, ret;
++
++	msleep(PCIE_RESET_CONFIG_WAIT_MS);
++
++	for (i = 0; i < count; i++) {
++		ret = mtk_pcie_wifi_func_wait(pdevs[i]);
++		if (ret) {
++			err = ret;
++			continue;
++		}
++
++		pci_restore_state(pdevs[i]);
++	}
++
++	return err;
++}
++
++/* WiFi drivers look this export up at run time, so no header declares it */
++int mtk_pcie_wifi_module_reset(struct pci_dev **pdevs, unsigned int count);
++
++/**
++ * mtk_pcie_wifi_module_reset() - Reset a WiFi module through its reset GPIO
++ * @pdevs: PCI functions of the module, each with a saved state loaded
++ * @count: number of entries in @pdevs
++ *
++ * The GPIO resets the whole module, so the link of every controller that
++ * holds one of its functions goes down. Each of those links is trained
++ * again, and the saved config space of each function is restored.
++ *
++ * Return: 0 on success; -ENODEV if a function of @pdevs is not directly
++ * below a root port of this driver, or not exactly one of the controllers
++ * holds a WiFi reset GPIO; -EOPNOTSUPP if a controller cannot assert
++ * PERST#; -EINVAL for a bad argument or a function without a loaded saved
++ * state; -EBUSY if another caller holds the config access lock of a root
++ * port. These come before any hardware access. After it: -ETIMEDOUT if a
++ * link does not come up, -ENOTTY if a function does not answer with its
++ * own ID.
++ */
++int mtk_pcie_wifi_module_reset(struct pci_dev **pdevs, unsigned int count)
++{
++	struct mtk_pcie_wifi_reset reset;
++	unsigned int i, locked;
++	int err, ret;
++
++	err = mtk_pcie_wifi_ports_get(pdevs, count, &reset);
++	if (err)
++		return err;
++
++	mutex_lock(&mtk_pcie_wifi_reset_lock);
++
++	/*
++	 * The PCI core locks a bridge before its functions, and a driver
++	 * removal calls in with the device lock of its function held.
++	 */
++	for (locked = 0; locked < reset.num_ports; locked++) {
++		if (!pci_cfg_access_trylock(reset.ports[locked].root)) {
++			err = -EBUSY;
++			goto ports_unlock;
++		}
++	}
++	for (i = 0; i < count; i++)
++		pci_cfg_access_lock(pdevs[i]);
++
++	/* No controller may train its link against a module in reset */
++	for (i = 0; i < reset.num_ports; i++) {
++		mtk_pcie_aer_mask(&reset.ports[i]);
++		mtk_pcie_perst_set(reset.ports[i].pcie, true);
++	}
++
++	dev_info(reset.owner->dev, "reset WiFi module\n");
++	mtk_pcie_wifi_reset_pulse(reset.owner);
++
++	for (i = 0; i < reset.num_ports; i++)
++		mtk_pcie_perst_set(reset.ports[i].pcie, false);
++
++	for (i = 0; i < reset.num_ports; i++) {
++		ret = mtk_pcie_link_wait(reset.ports[i].pcie);
++		if (ret) {
++			err = ret;
++			continue;
++		}
++
++		dev_info(reset.ports[i].pcie->dev, "link up after WiFi module reset\n");
++	}
++
++	if (!err)
++		err = mtk_pcie_wifi_funcs_restore(pdevs, count);
++
++	for (i = 0; i < reset.num_ports; i++)
++		mtk_pcie_aer_restore(&reset.ports[i]);
++
++	for (i = 0; i < count; i++)
++		pci_cfg_access_unlock(pdevs[i]);
++
++ports_unlock:
++	while (locked--)
++		pci_cfg_access_unlock(reset.ports[locked].root);
++
++	mutex_unlock(&mtk_pcie_wifi_reset_lock);
++
++	return err;
++}
++EXPORT_SYMBOL_GPL(mtk_pcie_wifi_module_reset);
++
+ static int mtk_pcie_suspend_noirq(struct device *dev)
+ {
+ 	struct mtk_gen3_pcie *pcie = dev_get_drvdata(dev);
