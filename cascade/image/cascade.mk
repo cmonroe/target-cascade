@@ -167,6 +167,12 @@ define Build/SrgFit
 
 endef
 
+# Two squashfs files of one rootfs: root.squashfs.run.bin is the rootfs alone
+# and ships in the .sos; root.squashfs.bin is squashed again with the FIT
+# inside, for the eMMC .img package and the eMMC mfg image, which take the
+# FIT out of it. The TFTP flows (-I of the manage scripts, the recovery tool)
+# copy the root.squashfs.img link and fetch the FIT from the same directory,
+# so the link names the lean file.
 define Build/SrgDiskSquashfs
 	@echo "Creating SRG squashfs Image"
 	$(CP) $(KDIR)/root.squashfs $(KDIR)/root.squashfs.run
@@ -174,6 +180,7 @@ define Build/SrgDiskSquashfs
 	dd if=/dev/zero bs=128k count=1 >> $(KDIR)/root.squashfs.run.bin
 	sha256sum  $(KDIR)/root.squashfs.run.bin  | cut -d ' ' -f 1 | xargs echo -n  >> $(KDIR)/root.squashfs.run.bin
 	$(CP) $(KDIR)/root.squashfs.run.bin $(KDIR)/$(BINNAME).run.bin
+	$(CP) $(KDIR)/root.squashfs.run.bin $(BIN_DIR)/
 
 	sha256sum  $(BIN_DIR)/$(IMG_PREFIX)-polecat-fit-multi.itb | cut -d ' ' -f 1 | xargs echo -n  >> $(BIN_DIR)/$(IMG_PREFIX)-polecat-fit-multi.itb
 	$(CP) $(BIN_DIR)/$(IMG_PREFIX)-polecat-fit-multi.itb $(TARGET_DIR)/Boot/fit-multi.itb
@@ -185,7 +192,7 @@ define Build/SrgDiskSquashfs
 	sha256sum  $(KDIR)/root.squashfs.bin  | cut -d ' ' -f 1 | xargs echo -n  >> $(KDIR)/root.squashfs.bin
 	$(CP) $(KDIR)/root.squashfs.bin $(KDIR)/$(BINNAME).bin
 	$(CP) $(KDIR)/root.squashfs.bin $(BIN_DIR)/
-	ln -sfr $(BIN_DIR)/root.squashfs.bin $(BIN_DIR)/root.squashfs.img
+	ln -sfr $(BIN_DIR)/root.squashfs.run.bin $(BIN_DIR)/root.squashfs.img
 	ln -sfr $(BIN_DIR)/$(IMG_PREFIX)-polecat-fit-multi.itb $(BIN_DIR)/fit-multi.itb
 endef
 
