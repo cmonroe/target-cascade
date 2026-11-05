@@ -1,0 +1,96 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 02 Nov 2026 18:05:00 -0800
+Subject: [PATCH] net: ethernet: mtk_wed: let WLAN drivers pause the PCIe interrupt poll
+
+With WED active on PCIe, the WLAN driver gets its interrupt status
+through a WED poll of the chip. A chip in WFSYS reset answers no read,
+so each poll times out and the root port reports an AER error.
+
+A new WED operation lets the WLAN driver pause and resume the poll,
+because only that driver knows when its chip is in reset. WED stop
+keeps the poll on, because mt7996 L1 recovery stops WED and then waits
+for an interrupt. WED start turns the poll on first, so that a failed
+start keeps the interrupt path. WED detach turns the poll off, because
+the WLAN driver can remove the chip after it.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/mediatek/mtk_wed.c |   18 ++++++++++++++++++
+ include/linux/soc/mediatek/mtk_wed.h    |    4 ++++
+ 2 files changed, 22 insertions(+)
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+@@ -1124,6 +1124,19 @@ mtk_wed_dma_disable(struct mtk_wed_devic
+ }
+ 
+ static void
++mtk_wed_pcie_int_poll_set(struct mtk_wed_device *dev, bool enable)
++{
++	if (mtk_wed_is_v1(dev->hw) || dev->wlan.bus_type != MTK_WED_BUS_PCIE)
++		return;
++
++	/* the poll reads the WLAN chip over PCIe and times out while the
++	 * WLAN driver holds the chip in reset
++	 */
++	wed_m32(dev, MTK_WED_PCIE_INT_CTRL, MTK_WED_PCIE_INT_CTRL_POLL_EN,
++		FIELD_PREP(MTK_WED_PCIE_INT_CTRL_POLL_EN, enable ? 2 : 0));
++}
++
++static void
+ mtk_wed_stop(struct mtk_wed_device *dev)
+ {
+ 	mtk_wed_dma_disable(dev);
+@@ -1145,6 +1158,7 @@ static void
+ mtk_wed_deinit(struct mtk_wed_device *dev)
+ {
+ 	mtk_wed_stop(dev);
++	mtk_wed_pcie_int_poll_set(dev, false);
+ 
+ 	wed_clr(dev, MTK_WED_CTRL,
+ 		MTK_WED_CTRL_WDMA_INT_AGENT_EN |
+@@ -2482,6 +2496,9 @@ mtk_wed_start(struct mtk_wed_device *dev
+ {
+ 	int i;
+ 
++	/* a start that fails below keeps the WLAN interrupt path */
++	mtk_wed_pcie_int_poll_set(dev, true);
++
+ 	if (mtk_wed_get_rx_capa(dev) && mtk_wed_rx_buffer_alloc(dev)) {
+ 		dev_err(dev->hw->dev, "rx buffer allocation failed\n");
+ 		return;
+@@ -2955,6 +2972,7 @@ void mtk_wed_add_hw(struct device_node *
+ 		.msg_update = mtk_wed_mcu_msg_update,
+ 		.start = mtk_wed_start,
+ 		.stop = mtk_wed_stop,
++		.pcie_int_poll_set = mtk_wed_pcie_int_poll_set,
+ 		.reset_dma = mtk_wed_reset_dma,
+ 		.reg_read = wed_r32,
+ 		.reg_write = wed_w32,
+--- a/include/linux/soc/mediatek/mtk_wed.h
++++ b/include/linux/soc/mediatek/mtk_wed.h
+@@ -213,6 +213,7 @@ struct mtk_wed_ops {
+ 
+ 	void (*stop)(struct mtk_wed_device *dev);
+ 	void (*start)(struct mtk_wed_device *dev, u32 irq_mask);
++	void (*pcie_int_poll_set)(struct mtk_wed_device *dev, bool enable);
+ 	void (*reset_dma)(struct mtk_wed_device *dev);
+ 
+ 	u32 (*reg_read)(struct mtk_wed_device *dev, u32 reg);
+@@ -306,6 +307,8 @@ static inline bool mtk_wed_is_amsdu_supp
+ #define mtk_wed_device_update_msg(_dev, _id, _msg, _len) \
+ 	(_dev)->ops->msg_update(_dev, _id, _msg, _len)
+ #define mtk_wed_device_stop(_dev) (_dev)->ops->stop(_dev)
++#define mtk_wed_device_pcie_int_poll_set(_dev, _enable) \
++	(_dev)->ops->pcie_int_poll_set(_dev, _enable)
+ #define mtk_wed_device_dma_reset(_dev) (_dev)->ops->reset_dma(_dev)
+ #define mtk_wed_device_setup_tc(_dev, _netdev, _type, _type_data) \
+ 	(_dev)->ops->setup_tc(_dev, _netdev, _type, _type_data)
+@@ -340,6 +343,7 @@ static inline bool mtk_wed_device_active
+ 	do {} while (0)
+ #define mtk_wed_device_update_msg(_dev, _id, _msg, _len) -ENODEV
+ #define mtk_wed_device_stop(_dev) do {} while (0)
++#define mtk_wed_device_pcie_int_poll_set(_dev, _enable) do {} while (0)
+ #define mtk_wed_device_dma_reset(_dev) do {} while (0)
+ #define mtk_wed_device_setup_tc(_dev, _netdev, _type, _type_data) -EOPNOTSUPP
+ #define mtk_wed_device_start_hw_rro(_dev, _mask, _reset) do {} while (0)
