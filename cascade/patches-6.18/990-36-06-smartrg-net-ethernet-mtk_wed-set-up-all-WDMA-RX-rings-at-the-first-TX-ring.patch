@@ -1,0 +1,141 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 05 Nov 2026 19:49:34 -0800
+Subject: [PATCH] net: ethernet: mtk_wed: set up all WDMA RX rings at the first TX ring
+
+The WED start gives each WDMA RX ring that no TX ring set up yet a
+placeholder of 16 entries, then starts the WDMA RX DMA and its
+prefetch. MT7996 sets up TX ring 1 of its first WED after that start.
+The setup rewrites base, count and CPU index of WDMA RX ring 1 while
+the ring runs. The WDMA RX prefetch then stays busy for ever, and
+ethernet receive to the CPU slows down. The placeholder allocation
+also leaks.
+
+Set up all WDMA RX rings at full size with the first TX ring. Write
+the CPU index only on a reset, and allocate a ring only when it has
+none. A later TX ring setup then writes to the WDMA RX rings only the
+values that they already have. When no TX ring did, the WED start
+sets up the rings itself, because such a WED still starts its WDMA RX
+DMA. The change comes from MediaTek SDK commit 38b51269aabf
+("refactor wdma init flow to avoid double init").
+
+Co-developed-by: Rex Lu <rex.lu@mediatek.com>
+Signed-off-by: Rex Lu <rex.lu@mediatek.com>
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/mediatek/mtk_wed.c |   71 +++++++++++++++++---------------
+ 1 file changed, 38 insertions(+), 33 deletions(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_wed.c
++++ b/drivers/net/ethernet/mediatek/mtk_wed.c
+@@ -2007,29 +2007,32 @@ mtk_wed_ring_alloc(struct mtk_wed_device
+ }
+ 
+ static int
+-mtk_wed_wdma_rx_ring_setup(struct mtk_wed_device *dev, int idx, int size,
+-			   bool reset)
++mtk_wed_wdma_rx_ring_setup(struct mtk_wed_device *dev, int size, bool reset)
+ {
+ 	struct mtk_wed_ring *wdma;
++	int idx;
+ 
+-	if (idx >= ARRAY_SIZE(dev->rx_wdma))
+-		return -EINVAL;
+-
+-	wdma = &dev->rx_wdma[idx];
+-	if (!reset && mtk_wed_ring_alloc(dev, wdma, MTK_WED_WDMA_RING_SIZE,
+-					 dev->hw->soc->wdma_desc_size, true))
+-		return -ENOMEM;
+-
+-	wdma_w32(dev, MTK_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_BASE,
+-		 wdma->desc_phys);
+-	wdma_w32(dev, MTK_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_COUNT,
+-		 size);
+-	wdma_w32(dev, MTK_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_CPU_IDX, 0);
++	/* WED starts every WDMA RX ring, also one that no TX ring uses yet */
++	for (idx = 0; idx < ARRAY_SIZE(dev->rx_wdma); idx++) {
++		wdma = &dev->rx_wdma[idx];
++		if (!wdma->desc &&
++		    mtk_wed_ring_alloc(dev, wdma, MTK_WED_WDMA_RING_SIZE,
++				       dev->hw->soc->wdma_desc_size, true))
++			return -ENOMEM;
++
++		wdma_w32(dev, MTK_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_BASE,
++			 wdma->desc_phys);
++		wdma_w32(dev, MTK_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_COUNT,
++			 size);
++		if (reset)
++			wdma_w32(dev, MTK_WDMA_RING_RX(idx) +
++				 MTK_WED_RING_OFS_CPU_IDX, 0);
+ 
+-	wed_w32(dev, MTK_WED_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_BASE,
+-		wdma->desc_phys);
+-	wed_w32(dev, MTK_WED_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_COUNT,
+-		size);
++		wed_w32(dev, MTK_WED_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_BASE,
++			wdma->desc_phys);
++		wed_w32(dev, MTK_WED_WDMA_RING_RX(idx) + MTK_WED_RING_OFS_COUNT,
++			size);
++	}
+ 
+ 	return 0;
+ }
+@@ -2044,8 +2047,9 @@ mtk_wed_wdma_tx_ring_setup(struct mtk_we
+ 		return -EINVAL;
+ 
+ 	wdma = &dev->tx_wdma[idx];
+-	if (!reset && mtk_wed_ring_alloc(dev, wdma, MTK_WED_WDMA_RING_SIZE,
+-					 dev->hw->soc->wdma_desc_size, true))
++	if (!wdma->desc &&
++	    mtk_wed_ring_alloc(dev, wdma, MTK_WED_WDMA_RING_SIZE,
++			       dev->hw->soc->wdma_desc_size, true))
+ 		return -ENOMEM;
+ 
+ 	if (mtk_wed_is_v3_or_greater(dev->hw)) {
+@@ -2505,12 +2509,12 @@ mtk_wed_start(struct mtk_wed_device *dev
+ 		return;
+ 	}
+ 
+-	for (i = 0; i < ARRAY_SIZE(dev->rx_wdma); i++)
+-		if (!dev->rx_wdma[i].desc)
+-			if (mtk_wed_wdma_rx_ring_setup(dev, i, 16, false)) {
+-				dev_err(dev->hw->dev, "wdma rx ring %d setup failed\n", i);
+-				return;
+-			}
++	/* a WED without a TX ring still starts its WDMA RX DMA */
++	if (!dev->rx_wdma[0].desc &&
++	    mtk_wed_wdma_rx_ring_setup(dev, MTK_WED_WDMA_RING_SIZE, false)) {
++		dev_err(dev->hw->dev, "wdma rx ring setup failed\n");
++		return;
++	}
+ 
+ 	/*
+ 	 * non-DBDC MT7986 allocates only rx_ring[1] and tx_wdma[1] during setup
+@@ -2681,12 +2685,12 @@ mtk_wed_tx_ring_setup(struct mtk_wed_dev
+ 	if (WARN_ON(idx >= ARRAY_SIZE(dev->tx_ring)))
+ 		return -EINVAL;
+ 
+-	if (!reset && mtk_wed_ring_alloc(dev, ring, MTK_WED_TX_RING_SIZE,
+-					 sizeof(*ring->desc), true))
++	if (!ring->desc &&
++	    mtk_wed_ring_alloc(dev, ring, MTK_WED_TX_RING_SIZE,
++			       sizeof(*ring->desc), true))
+ 		return -ENOMEM;
+ 
+-	if (mtk_wed_wdma_rx_ring_setup(dev, idx, MTK_WED_WDMA_RING_SIZE,
+-				       reset))
++	if (mtk_wed_wdma_rx_ring_setup(dev, MTK_WED_WDMA_RING_SIZE, reset))
+ 		return -ENOMEM;
+ 
+ 	ring->reg_base = MTK_WED_RING_TX(idx);
+@@ -2756,8 +2760,9 @@ mtk_wed_rx_ring_setup(struct mtk_wed_dev
+ 	if (WARN_ON(idx >= ARRAY_SIZE(dev->rx_ring)))
+ 		return -EINVAL;
+ 
+-	if (!reset && mtk_wed_ring_alloc(dev, ring, MTK_WED_RX_RING_SIZE,
+-					 sizeof(*ring->desc), false))
++	if (!ring->desc &&
++	    mtk_wed_ring_alloc(dev, ring, MTK_WED_RX_RING_SIZE,
++			       sizeof(*ring->desc), false))
+ 		return -ENOMEM;
+ 
+ 	if (mtk_wed_wdma_tx_ring_setup(dev, idx, MTK_WED_WDMA_RING_SIZE,
