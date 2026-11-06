@@ -21,7 +21,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/mediatek/mtk_wed.c
 +++ b/drivers/net/ethernet/mediatek/mtk_wed.c
-@@ -882,7 +882,8 @@ mtk_wed_rx_buffer_alloc(struct mtk_wed_d
+@@ -883,7 +883,8 @@ mtk_wed_rx_buffer_alloc(struct mtk_wed_d
  
  	dev->rx_buf_ring.desc = desc;
  	dev->rx_buf_ring.desc_phys = desc_phys;
@@ -31,7 +31,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return mtk_wed_hwrro_buffer_alloc(dev);
  }
-@@ -2481,8 +2482,10 @@ mtk_wed_start(struct mtk_wed_device *dev
+@@ -2482,8 +2483,10 @@ mtk_wed_start(struct mtk_wed_device *dev
  {
  	int i;
  

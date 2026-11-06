@@ -21,7 +21,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/mediatek/mtk_wed.c
 +++ b/drivers/net/ethernet/mediatek/mtk_wed.c
-@@ -1124,6 +1124,19 @@ mtk_wed_dma_disable(struct mtk_wed_devic
+@@ -1125,6 +1125,19 @@ mtk_wed_dma_disable(struct mtk_wed_devic
  }
  
  static void
@@ -41,7 +41,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  mtk_wed_stop(struct mtk_wed_device *dev)
  {
  	mtk_wed_dma_disable(dev);
-@@ -1145,6 +1158,7 @@ static void
+@@ -1146,6 +1159,7 @@ static void
  mtk_wed_deinit(struct mtk_wed_device *dev)
  {
  	mtk_wed_stop(dev);
@@ -49,7 +49,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	wed_clr(dev, MTK_WED_CTRL,
  		MTK_WED_CTRL_WDMA_INT_AGENT_EN |
-@@ -2482,6 +2496,9 @@ mtk_wed_start(struct mtk_wed_device *dev
+@@ -2483,6 +2497,9 @@ mtk_wed_start(struct mtk_wed_device *dev
  {
  	int i;
  
@@ -59,7 +59,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (mtk_wed_get_rx_capa(dev) && mtk_wed_rx_buffer_alloc(dev)) {
  		dev_err(dev->hw->dev, "rx buffer allocation failed\n");
  		return;
-@@ -2955,6 +2972,7 @@ void mtk_wed_add_hw(struct device_node *
+@@ -2956,6 +2973,7 @@ void mtk_wed_add_hw(struct device_node *
  		.msg_update = mtk_wed_mcu_msg_update,
  		.start = mtk_wed_start,
  		.stop = mtk_wed_stop,

@@ -8,39 +8,40 @@ whatever token count the WLAN driver sets. On a board with two WED
 devices that is twice the buffers the tokens can put in flight, and
 the surplus never leaves the buffer manager.
 
-The pool is the token count plus one WDMA ring, the formula MediaTek
-uses on WED v3.1: the tokens bound the buffers in flight and the WDMA
-RX ring holds at most one ring beyond that. The descriptor ring keeps
-its 65536 entries, because v3 has no range register. The attach log
-names the effective counts.
+The pool is the token count plus all WDMA RX rings: the tokens bound
+the buffers in flight, and WED keeps every WDMA RX ring full, also a
+ring that no TX ring uses. The descriptor ring keeps its 65536
+entries, because v3 has no range register. The attach log names the
+effective counts.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/mediatek/mtk_wed.c |   65 +++++++++++++++++++++++++++++++-
- include/linux/soc/mediatek/mtk_wed.h    |    3 +
- 2 files changed, 66 insertions(+), 2 deletions(-)
+ drivers/net/ethernet/mediatek/mtk_wed.c |   21 +++++++++++++++++++--
+ include/linux/soc/mediatek/mtk_wed.h    |    1 +
+ 2 files changed, 20 insertions(+), 2 deletions(-)
 
 --- a/drivers/net/ethernet/mediatek/mtk_wed.c
 +++ b/drivers/net/ethernet/mediatek/mtk_wed.c
-@@ -701,6 +701,17 @@ mtk_wed_tx_buffer_fill(struct mtk_wed_de
+@@ -701,6 +701,18 @@ mtk_wed_tx_buffer_fill(struct mtk_wed_de
  	}
  }
  
-+/* The WLAN tokens bound the buffers in flight and the WDMA RX ring holds
-+ * the rest, so the pool is the token count plus one ring, the formula
-+ * MediaTek uses on WED v3.1.
++/* The WLAN tokens bound the buffers in flight, and WED keeps every WDMA
++ * RX ring full, also a ring that no TX ring uses.
 + */
 +static int
 +mtk_wed_tx_bm_pkt_cnt(struct mtk_wed_device *dev)
 +{
-+	return min_t(unsigned int, dev->wlan.nbuf + MTK_WED_WDMA_RING_SIZE,
++	unsigned int rings = ARRAY_SIZE(dev->rx_wdma) * MTK_WED_WDMA_RING_SIZE;
++
++	return min_t(unsigned int, dev->wlan.nbuf + rings,
 +		     MTK_WED_TX_BM_PKT_CNT);
 +}
 +
  static int
  mtk_wed_tx_buffer_alloc(struct mtk_wed_device *dev)
  {
-@@ -715,8 +726,9 @@ mtk_wed_tx_buffer_alloc(struct mtk_wed_d
+@@ -715,8 +727,9 @@ mtk_wed_tx_buffer_alloc(struct mtk_wed_d
  		dev->tx_buf_ring.size = ring_size;
  	} else {
  		dev->tx_buf_ring.size = MTK_WED_TX_BM_DMA_SIZE;
@@ -51,7 +52,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	n_pages = dev->tx_buf_ring.size / MTK_WED_BUF_PER_PAGE;
  
  	page_list = kcalloc(n_pages, sizeof(*page_list), GFP_KERNEL);
-@@ -1582,7 +1594,7 @@ mtk_wed_hw_init(struct mtk_wed_device *d
+@@ -1582,7 +1595,7 @@ mtk_wed_hw_init(struct mtk_wed_device *d
  			MTK_WED_TX_TKID_CTRL_FREE_FORMAT);
  
  		wed_w32(dev, MTK_WED_TX_BM_INIT_PTR,
@@ -60,7 +61,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			MTK_WED_TX_BM_INIT_SW_TAIL_IDX);
  	}
  
-@@ -2603,6 +2615,10 @@ mtk_wed_attach(struct mtk_wed_device *de
+@@ -2603,6 +2616,10 @@ mtk_wed_attach(struct mtk_wed_device *de
  			goto out;
  	}
  
