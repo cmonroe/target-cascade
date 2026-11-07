@@ -285,3 +285,48 @@ builds run `package/install` first.
 Remove `$(TARGET_DIR)/Boot/fit-multi.itb` in `Image/Prepare`, before the
 generic `root.squashfs`. Then run the image step alone after a full build,
 and compare the size of `root.squashfs.run` with the size after a full build.
+
+## iperf3 from an SDG-8716v to its SDG-9000 controller ends with "unable to receive results"
+
+**Status:** Known, not investigated. Found on 2026-11-06 on the SDG-8716v
+satellite of an SDG-9000, with a wired backhaul. Both units ran 26.11
+images r37973 and r38066 (26.11.1.101), kernel 6.18.60, iperf 3.22.
+
+### Symptom
+
+An iperf3 client on the SDG-8716v tests to an iperf3 server on the LAN
+address of the SDG-9000. Data passes at about 945 Mb/s. At the end of the
+test the client prints:
+
+```
+iperf3: error - unable to receive results:
+```
+
+The server then stays busy. Each later client, from every satellite, gets
+`the server is busy running a test`, until the server is started again.
+
+- With r38066, 7 of 9 tests failed. Each test had its own server start.
+- With r37973, 3 of 5 tests failed.
+- With an r38066 kernel of the SDG-9000 without patch 726, 1 of 1 test
+  failed. So the WAN fault of SDG-13288 is not the cause.
+- iperf3 from the SDG-8716v to a host behind the SDG-9000 WAN passed in
+  every test. iperf3 from the five other satellites to the SDG-9000 passed
+  too.
+
+### Root cause
+
+Not known. The data connection ends normally. The results exchange on the
+control connection does not end. Only tests that end on the CPU of the
+SDG-9000 failed; forwarded traffic passed.
+
+### Why it is left alone
+
+Only an iperf3 test between the two units showed it. No user traffic was
+seen to fail.
+
+### Direction
+
+- Capture the control connection on both units with `tcpdump`, and find the
+  results message that does not arrive.
+- Run the server on the SDG-8716v and the client on the SDG-9000.
+- Run the test from the SDG-8716v to another satellite.
