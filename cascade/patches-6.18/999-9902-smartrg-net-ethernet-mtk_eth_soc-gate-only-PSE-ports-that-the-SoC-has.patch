@@ -1,0 +1,91 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Fri, 06 Nov 2026 00:20:00 -0800
+Subject: [PATCH] net: ethernet: mtk_eth_soc: gate only PSE ports that the SoC has
+
+The reset code sets the link down bit of three PPE ports and expects
+the frame engine reset to clear them. MT7988 clears them. Other SoCs
+have one or two PPEs, and no test shows that their reset clears a bit.
+NETSYS v1 sends the flows of every WDMA to PSE port 3, so the WDMA
+gate of ports 8 and 9 does not apply there. The ethernet reset and the
+WED of each WLAN device change the same registers without a lock.
+
+Set the link down bit only for a PPE that exists, and clear it after a
+reset. Skip the WDMA gate on NETSYS v1. Take one lock for every change
+of these bits.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c |   22 +++++++++++++++++++---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h |   13 ++++++-------
+ 2 files changed, 25 insertions(+), 10 deletions(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -356,6 +356,17 @@ u32 mtk_m32(struct mtk_eth *eth, u32 mas
+ 	return reg;
+ }
+ 
++/* the ethernet reset and the WED of each WLAN device change these bits */
++static DEFINE_SPINLOCK(mtk_fe_link_lock);
++
++void mtk_pse_port_link_set(struct mtk_eth *eth, enum mtk_pse_port port, bool up)
++{
++	spin_lock(&mtk_fe_link_lock);
++	mtk_m32(eth, MTK_FE_LINK_DOWN_P(port),
++		up ? 0 : MTK_FE_LINK_DOWN_P(port), MTK_FE_GLO_CFG(port));
++	spin_unlock(&mtk_fe_link_lock);
++}
++
+ static int mtk_mdio_busy_wait(struct mtk_eth *eth)
+ {
+ 	unsigned long t_start = jiffies;
+@@ -5389,9 +5400,8 @@ static void mtk_prepare_for_reset(struct
+ 
+ 	/* set FE PPE ports link down */
+ 	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++) {
+-		val = mtk_r32(eth, MTK_FE_GLO_CFG(PSE_PPE_PORT(i)));
+-		val |= MTK_FE_LINK_DOWN_P(PSE_PPE_PORT(i));
+-		mtk_w32(eth, val, MTK_FE_GLO_CFG(PSE_PPE_PORT(i)));
++		if (eth->ppe[i])
++			mtk_pse_port_link_set(eth, PSE_PPE_PORT(i), false);
+ 	}
+ 
+ 	/* adjust PPE configurations to prepare for reset */
+@@ -5455,6 +5465,12 @@ static void mtk_pending_work(struct work
+ 		}
+ 	}
+ 
++	/* not every SoC clears the link down bits in its reset */
++	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++) {
++		if (eth->ppe[i])
++			mtk_pse_port_link_set(eth, PSE_PPE_PORT(i), true);
++	}
++
+ 	clear_bit(MTK_RESETTING, &eth->state);
+ 
+ 	mtk_wed_fe_reset_complete();
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -1889,16 +1889,15 @@ int mtk_flow_offload_cmd(struct mtk_eth
+ void mtk_flow_offload_cleanup(struct mtk_eth *eth, struct list_head *list);
+ void mtk_eth_set_dma_device(struct mtk_eth *eth, struct device *dma_dev);
+ 
++void mtk_pse_port_link_set(struct mtk_eth *eth, enum mtk_pse_port port, bool up);
++
+ static inline void mtk_pse_wdma_enable(struct mtk_eth *eth, int id, bool enable)
+ {
+-	u32 val;
++	/* NETSYS v1 sends the flows of every WDMA to PSE port 3 */
++	if (!mtk_is_netsys_v2_or_greater(eth))
++		return;
+ 
+-	val = mtk_r32(eth, MTK_FE_GLO_CFG(PSE_WDMA_PORT(id)));
+-	if (enable)
+-		val &= ~MTK_FE_LINK_DOWN_P(PSE_WDMA_PORT(id));
+-	else
+-		val |= MTK_FE_LINK_DOWN_P(PSE_WDMA_PORT(id));
+-	mtk_w32(eth, val, MTK_FE_GLO_CFG(PSE_WDMA_PORT(id)));
++	mtk_pse_port_link_set(eth, PSE_WDMA_PORT(id), enable);
+ }
+ 
+ /* QDMA per-queue registers are paged: queues 0..15 live on page 0,
