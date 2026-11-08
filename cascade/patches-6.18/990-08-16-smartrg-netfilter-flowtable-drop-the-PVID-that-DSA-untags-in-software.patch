@@ -39,7 +39,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			u8 wdma_idx;
 --- a/net/dsa/user.c
 +++ b/net/dsa/user.c
-@@ -2545,6 +2545,30 @@ static void dsa_user_get_stats64(struct
+@@ -2546,6 +2546,30 @@ static void dsa_user_get_stats64(struct
  		dev_get_tstats64(dev, s);
  }
  
@@ -70,7 +70,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int dsa_user_fill_forward_path(struct net_device_path_ctx *ctx,
  				      struct net_device_path *path)
  {
-@@ -2556,6 +2580,7 @@ static int dsa_user_fill_forward_path(st
+@@ -2557,6 +2581,7 @@ static int dsa_user_fill_forward_path(st
  	path->type = DEV_PATH_DSA;
  	path->dsa.proto = cpu_dp->tag_ops->proto;
  	path->dsa.port = dp->index;
