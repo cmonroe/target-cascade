@@ -18,15 +18,18 @@ layouts) so v2+ SoCs can populate packet / drop counters.
 Also introduce mtk_eth.qdma_page_lock, a mutex that serializes access
 to the QDMA paging register. The same register is touched by
 mtk_set_queue_speed() from the netdev change notifier and by every
-paged qtx_cfg / qtx_sch access, and they race today.
+paged qtx_cfg / qtx_sch access, and they race today. The queue setup
+in mtk_tx_alloc() and the save and restore of the queue settings
+around a reset take the lock too, because a debugfs read can run
+while a reset reopens the device.
 
 Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c     |    9 
- drivers/net/ethernet/mediatek/mtk_eth_soc.h     |   21 +
- drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c |  178 ++++++++++++++
- 3 files changed, 208 insertions(+)
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c     |   15 ++
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h     |   21 ++
+ drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c |  178 ++++++++++++++++++++++++
+ 3 files changed, 214 insertions(+)
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
@@ -69,7 +72,55 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mask = mtk_qtx_sch_is_v3_layout(eth) ? MTK_QTX_SCH_MAX_RATE_EN_V3
  					     : MTK_QTX_SCH_MAX_RATE_EN;
-@@ -5992,6 +5998,7 @@ static int mtk_probe(struct platform_dev
+@@ -3020,6 +3026,7 @@ static int mtk_tx_alloc(struct mtk_eth *
+ 			soc->reg_map->qdma.crx_ptr);
+ 		mtk_w32(eth, ring->last_free_ptr, soc->reg_map->qdma.drx_ptr);
+ 
++		mutex_lock(&eth->qdma_page_lock);
+ 		for (i = 0; i < soc->num_tx_queues; i++) {
+ 			mtk_w32(eth, i / MTK_QTX_PER_PAGE,
+ 				soc->reg_map->qdma.page);
+@@ -3043,6 +3050,7 @@ static int mtk_tx_alloc(struct mtk_eth *
+ 				val |= MTK_QTX_SCH_LEAKY_BUCKET_EN;
+ 			mtk_w32(eth, val, soc->reg_map->qdma.qtx_sch + ofs);
+ 		}
++		mutex_unlock(&eth->qdma_page_lock);
+ 		val = MTK_QDMA_TX_SCH_MAX_WFQ | (MTK_QDMA_TX_SCH_MAX_WFQ << 16);
+ 		mtk_w32(eth, val, soc->reg_map->qdma.tx_sch_rate);
+ 		if (mtk_is_netsys_v2_or_greater(eth))
+@@ -4809,6 +4817,7 @@ static void mtk_save_qdma_cfg(struct mtk
+ 	struct mtk_qdma_params *params = &eth->qdma_params;
+ 	int i;
+ 
++	mutex_lock(&eth->qdma_page_lock);
+ 	for (i = 0; i < eth->soc->num_tx_queues; i++) {
+ 		mtk_qdma_select_page(eth, i);
+ 
+@@ -4818,6 +4827,7 @@ static void mtk_save_qdma_cfg(struct mtk
+ 			mtk_r32(eth, reg_map->qdma.qtx_sch + MTK_QTX_REG_OFS(i));
+ 	}
+ 	mtk_w32(eth, 0, reg_map->qdma.page);
++	mutex_unlock(&eth->qdma_page_lock);
+ 
+ 	params->tx_sch[0] = mtk_r32(eth, reg_map->qdma.tx_sch_rate);
+ 	if (mtk_is_netsys_v2_or_greater(eth))
+@@ -4831,6 +4841,7 @@ static void mtk_restore_qdma_cfg(struct
+ 	struct mtk_qdma_params *params = &eth->qdma_params;
+ 	int i;
+ 
++	mutex_lock(&eth->qdma_page_lock);
+ 	for (i = 0; i < eth->soc->num_tx_queues; i++) {
+ 		mtk_qdma_select_page(eth, i);
+ 
+@@ -4840,6 +4851,7 @@ static void mtk_restore_qdma_cfg(struct
+ 			reg_map->qdma.qtx_sch + MTK_QTX_REG_OFS(i));
+ 	}
+ 	mtk_w32(eth, 0, reg_map->qdma.page);
++	mutex_unlock(&eth->qdma_page_lock);
+ 
+ 	mtk_w32(eth, params->tx_sch[0], reg_map->qdma.tx_sch_rate);
+ 	if (mtk_is_netsys_v2_or_greater(eth))
+@@ -5992,6 +6004,7 @@ static int mtk_probe(struct platform_dev
  	spin_lock_init(&eth->tx_irq_lock);
  	spin_lock_init(&eth->rx_irq_lock);
  	spin_lock_init(&eth->dim_lock);
@@ -77,7 +128,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	eth->rx_dim.mode = DIM_CQ_PERIOD_MODE_START_FROM_EQE;
  	INIT_WORK(&eth->rx_dim.work, mtk_dim_rx);
-@@ -6225,6 +6232,8 @@ static int mtk_probe(struct platform_dev
+@@ -6225,6 +6238,8 @@ static int mtk_probe(struct platform_dev
  			if (err)
  				goto err_deinit_ppe;
  		}

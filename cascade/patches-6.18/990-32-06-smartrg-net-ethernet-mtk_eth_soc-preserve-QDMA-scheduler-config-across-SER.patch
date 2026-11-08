@@ -2,16 +2,17 @@ From: Chad Monroe <chad@monroe.io>
 Date: Fri, 15 May 2026 13:41:30 -0700
 Subject: [PATCH] net: ethernet: mtk_eth_soc: preserve QDMA scheduler config across SER
 
-mtk_wed_fe_reset() re-initialises QDMA and clears per-queue programming,
-leaving PPPQ rate caps gone after recovery. Snapshot qtx_cfg, qtx_sch,
-and tx_sch_rate (one word on netsys v1, two on v2+) in mtk_pending_work()
-before mtk_prepare_for_reset() and replay after mtk_wed_fe_reset_complete().
+mtk_wed_fe_reset() re-initialises QDMA and clears its per-queue
+settings, so a recovery loses the PPPQ rate caps. Save qtx_cfg,
+qtx_sch and tx_sch_rate before the reset starts, and write them back
+after the WED reset completes. tx_sch_rate is one word on NETSYS v1
+and two words on v2 and later.
 
 Based-on-patch-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c |   50 ++++++++++++++++++
- drivers/net/ethernet/mediatek/mtk_eth_soc.h |   14 +++++
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c |   46 ++++++++++++++++++++++++++++
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h |   18 ++++++++++
  2 files changed, 64 insertions(+)
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c

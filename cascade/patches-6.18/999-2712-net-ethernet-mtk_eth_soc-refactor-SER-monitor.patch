@@ -10,7 +10,7 @@ Subject: [PATCH] net: ethernet: mtk_eth_soc: refactor SER monitor
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -4644,80 +4644,231 @@ static void mtk_hw_warm_reset(struct mtk
+@@ -4646,80 +4646,231 @@ static void mtk_hw_warm_reset(struct mtk
  			val, rst_mask);
  }
  

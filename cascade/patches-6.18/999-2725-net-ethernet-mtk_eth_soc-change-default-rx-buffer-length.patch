@@ -81,7 +81,7 @@ total CPU usage.
  
  	return buf_size;
  }
-@@ -4479,30 +4512,6 @@ static void mtk_dim_tx(struct work_struc
+@@ -4481,30 +4514,6 @@ static void mtk_dim_tx(struct work_struc
  	dim->state = DIM_START_MEASURE;
  }
  
@@ -112,7 +112,7 @@ total CPU usage.
  static void mtk_hw_dump_reg(struct mtk_eth *eth, char *name, u32 offset, u32 range)
  {
  	u32 cur = offset;
-@@ -4984,14 +4993,10 @@ static int mtk_hw_init(struct mtk_eth *e
+@@ -4986,14 +4995,10 @@ static int mtk_hw_init(struct mtk_eth *e
  	 * invoked.
  	 */
  	for (i = 0; i < MTK_MAX_DEVS; i++) {
@@ -128,7 +128,7 @@ total CPU usage.
  	}
  
  	/* Indicates CDM to parse the MTK special tag from CPU
-@@ -6281,10 +6286,7 @@ no_pcs:
+@@ -6287,10 +6292,7 @@ no_pcs:
  
  	mac->phylink = phylink;
  
