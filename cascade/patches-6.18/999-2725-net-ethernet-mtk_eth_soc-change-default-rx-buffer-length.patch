@@ -112,7 +112,7 @@ total CPU usage.
  static void mtk_hw_dump_reg(struct mtk_eth *eth, char *name, u32 offset, u32 range)
  {
  	u32 cur = offset;
-@@ -4986,14 +4995,10 @@ static int mtk_hw_init(struct mtk_eth *e
+@@ -5090,14 +5099,10 @@ static int mtk_hw_init(struct mtk_eth *e
  	 * invoked.
  	 */
  	for (i = 0; i < MTK_MAX_DEVS; i++) {
@@ -128,7 +128,7 @@ total CPU usage.
  	}
  
  	/* Indicates CDM to parse the MTK special tag from CPU
-@@ -6287,10 +6292,7 @@ no_pcs:
+@@ -6391,10 +6396,7 @@ no_pcs:
  
  	mac->phylink = phylink;
  

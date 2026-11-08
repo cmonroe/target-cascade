@@ -1,0 +1,330 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Fri, 06 Nov 2026 19:00:03 -0800
+Subject: [PATCH] net: ethernet: mtk_eth_soc: keep SER register dump in debugfs
+
+The forced-reset register dump prints every register row through the
+serial console from the reset work, under RTNL. On a legacy console,
+the print holds RTNL for seconds, and every netlink and ethtool call
+waits behind it. Nothing on the unit parses these rows; they only push
+other kernel messages out of the log buffer and pstore zones.
+
+Copy frame engine registers into a buffer at reset time. Expose the
+last copy as /sys/kernel/debug/mtk_eth/ser_regs, in the text format of
+the console dump, so that a user can read it on demand. Log three
+warning lines per reset with the SER count and the main status words
+of the hang detector. Probe allocates the buffer, so that a reset logs
+these lines also when the debugfs directory cannot be created.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+Co-developed-by: Piotr Kubik <piotr.kubik@adtran.com>
+Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
+---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c     |  133 ++++++++++++--
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h     |   44 ++++
+ drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c |   59 +++++++
+ 3 files changed, 225 insertions(+), 11 deletions(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -4315,31 +4315,130 @@ static void mtk_set_mcr_max_rx(struct mt
+ static void mtk_hw_dump_reg(struct mtk_eth *eth, char *name, u32 offset, u32 range)
+ {
+ 	u32 cur = offset;
++	struct mtk_ser_snapshot *snap = eth->ser_snapshot;
++	struct mtk_ser_section *sec;
++	u32 words = range / 4;
++
++	if (WARN_ON_ONCE(snap->num_sections >= MTK_SER_MAX_SECTIONS ||
++			 snap->used_words + words > snap->num_words))
++		return;
++
++	sec = &snap->section[snap->num_sections++];
++	sec->name = name;
++	sec->base = offset;
++	sec->words = words;
++	sec->first = snap->used_words;
++	sec->page = -1;
+ 
+-	pr_info("\n==================== %s ====================\n", name);
+ 	while (cur < offset + range) {
+-		pr_info("0x%08x: %08x %08x %08x %08x\n",
+-			cur, mtk_r32(eth, cur), mtk_r32(eth, cur + 0x4),
+-			mtk_r32(eth, cur + 0x8), mtk_r32(eth, cur + 0xc));
+-		cur += 0x10;
++		snap->regs[snap->used_words++] = mtk_r32(eth, cur);
++		cur += 0x4;
+ 	}
+ }
+ 
++static void mtk_hw_dump_qdma_page(struct mtk_eth *eth, u32 id)
++{
++	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
++	struct mtk_ser_snapshot *snap = eth->ser_snapshot;
++	unsigned int n = snap->num_sections;
++
++	mtk_w32(eth, id, reg_map->qdma.page);
++	mtk_hw_dump_reg(eth, "QDMA", reg_map->qdma.qtx_cfg, 0x100);
++	mtk_w32(eth, 0, reg_map->qdma.page);
++
++	if (snap->num_sections > n)
++		snap->section[n].page = id;
++}
++
++/* PSE IQ/OQ status packs four 8-bit port fields per word on netsys v1 and
++ * two 12-bit fields per word on v2 and later.
++ */
++static u16 mtk_hw_dump_pse_mask(struct mtk_eth *eth, u32 reg)
++{
++	bool v2 = mtk_is_netsys_v2_or_greater(eth);
++	u32 ports = v2 ? 16 : 8;
++	u32 bits = v2 ? 16 : 8;
++	u32 mask = v2 ? 0xfff : 0xff;
++	u32 per_word = 32 / bits;
++	u16 res = 0;
++	u32 port, val;
++
++	for (port = 0; port < ports; port++) {
++		val = mtk_r32(eth, reg + (port / per_word) * 4);
++		if ((val >> ((port % per_word) * bits)) & mask)
++			res |= BIT(port);
++	}
++
++	return res;
++}
++
++static void mtk_hw_dump_summary(struct mtk_eth *eth)
++{
++	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
++	u32 count = eth->ser_snapshot->count;
++	u32 fsm = 0, fwd = 0, qglo = 0;
++	char wdma[112];
++	int len = 0, i, n;
++
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA)) {
++		fsm = mtk_r32(eth, reg_map->qdma.qtx_cfg + 0x234);
++		fwd = mtk_r32(eth, reg_map->qdma.qtx_cfg + 0x308);
++		qglo = mtk_r32(eth, reg_map->qdma.glo_cfg);
++	}
++	dev_warn(eth->dev,
++		 "SER %u: FE_INT %08x QDMA fsm %08x fwd %08x glo %08x PDMA glo %08x drx %u\n",
++		 count, mtk_r32(eth, MTK_INT_STATUS2), fsm, fwd, qglo,
++		 mtk_r32(eth, reg_map->pdma.glo_cfg),
++		 mtk_r32(eth, reg_map->pdma.rx_ptr + 0xc));
++
++	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628))
++		return;
++
++	n = mtk_is_netsys_v3_or_greater(eth) ? 3 : 2;
++	for (i = 0; i < n; i++)
++		len += scnprintf(wdma + len, sizeof(wdma) - len,
++				 " WDMA%d idx %u glo %08x", i,
++				 mtk_r32(eth, reg_map->wdma_base[i] + 0xc),
++				 mtk_r32(eth, reg_map->wdma_base[i] + 0x204));
++	dev_warn(eth->dev, "SER %u:%s\n", count, wdma);
++
++	if (mtk_is_netsys_v3_or_greater(eth))
++		dev_warn(eth->dev,
++			 "SER %u: PSE iq %04x oq %04x GDM fsm %08x %08x %08x CDM1 %08x\n",
++			 count, mtk_hw_dump_pse_mask(eth, reg_map->pse_iq_sta),
++			 mtk_hw_dump_pse_mask(eth, reg_map->pse_oq_sta),
++			 mtk_r32(eth, MTK_FE_GDM1_FSM), mtk_r32(eth, MTK_FE_GDM2_FSM),
++			 mtk_r32(eth, MTK_FE_GDM3_FSM), mtk_r32(eth, MTK_FE_CDM1_FSM));
++	else
++		dev_warn(eth->dev,
++			 "SER %u: PSE iq %04x oq %04x GDM fsm %08x %08x CDM1 %08x\n",
++			 count, mtk_hw_dump_pse_mask(eth, reg_map->pse_iq_sta),
++			 mtk_hw_dump_pse_mask(eth, reg_map->pse_oq_sta),
++			 mtk_r32(eth, MTK_FE_GDM1_FSM), mtk_r32(eth, MTK_FE_GDM2_FSM),
++			 mtk_r32(eth, MTK_FE_CDM1_FSM));
++}
++
+ static void mtk_hw_dump(struct mtk_eth *eth)
+ {
+ 	const struct mtk_reg_map *reg_map = eth->soc->reg_map;
++	struct mtk_ser_snapshot *snap = eth->ser_snapshot;
+ 	u32 id;
+ 
++	if (!snap)
++		return;
++
++	mutex_lock(&eth->ser_lock);
++	snap->num_sections = 0;
++	snap->used_words = 0;
++
+ 	mtk_hw_dump_reg(eth, "FE", 0x0, 0x600);
+ 	mtk_hw_dump_reg(eth, "FE", 0x1400, 0x300);
+ 	mtk_hw_dump_reg(eth, "ADMA", reg_map->pdma.rx_ptr, 0x300);
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA)) {
+-		for (id = 0; id < eth->soc->num_tx_queues / MTK_QTX_PER_PAGE; id++) {
+-			mtk_w32(eth, id, reg_map->qdma.page);
+-			pr_info("\nQDMA PAGE:%x ", mtk_r32(eth, reg_map->qdma.page));
+-			mtk_hw_dump_reg(eth, "QDMA", reg_map->qdma.qtx_cfg, 0x100);
+-			mtk_w32(eth, 0, reg_map->qdma.page);
+-		}
++		mutex_lock(&eth->qdma_page_lock);
++		for (id = 0; id < eth->soc->num_tx_queues / MTK_QTX_PER_PAGE; id++)
++			mtk_hw_dump_qdma_page(eth, id);
++		mutex_unlock(&eth->qdma_page_lock);
+ 		mtk_hw_dump_reg(eth, "QDMA", reg_map->qdma.rx_ptr, 0x300);
+ 	}
+ 	if (!MTK_HAS_CAPS(eth->soc->caps, MTK_SOC_MT7628)) {
+@@ -4360,6 +4459,11 @@ static void mtk_hw_dump(struct mtk_eth *
+ 		mtk_hw_dump_reg(eth, "XGMAC0", 0x12000, 0x300);
+ 		mtk_hw_dump_reg(eth, "XGMAC1", 0x13000, 0x300);
+ 	}
++
++	snap->count++;
++	snap->time_ns = local_clock();
++	mtk_hw_dump_summary(eth);
++	mutex_unlock(&eth->ser_lock);
+ }
+ 
+ static void mtk_hw_reset(struct mtk_eth *eth)
+@@ -6012,6 +6116,13 @@ static int mtk_probe(struct platform_dev
+ 	spin_lock_init(&eth->rx_irq_lock);
+ 	spin_lock_init(&eth->dim_lock);
+ 	mutex_init(&eth->qdma_page_lock);
++	mutex_init(&eth->ser_lock);
++	eth->ser_snapshot = devm_kzalloc(eth->dev,
++					 struct_size(eth->ser_snapshot, regs,
++						     MTK_SER_MAX_WORDS),
++					 GFP_KERNEL);
++	if (eth->ser_snapshot)
++		eth->ser_snapshot->num_words = MTK_SER_MAX_WORDS;
+ 
+ 	eth->rx_dim.mode = DIM_CQ_PERIOD_MODE_START_FROM_EQE;
+ 	INIT_WORK(&eth->rx_dim.work, mtk_dim_rx);
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -1058,6 +1058,46 @@ struct mtk_qdma_params {
+ 	u32	tx_sch[2];
+ };
+ 
++#define MTK_SER_MAX_SECTIONS	20
++/* The MT7988 dump is 2880 words; one bound for every SoC keeps the
++ * allocation and the capture in step.
++ */
++#define MTK_SER_MAX_WORDS	3072
++
++/* struct mtk_ser_section -	One register range of a SER snapshot
++ * @name:		Block name printed as the section header.
++ * @base:		Register offset of the first word.
++ * @words:		Number of words in the range.
++ * @first:		Index of the first word in mtk_ser_snapshot.regs.
++ * @page:		QDMA page the range was read from, -1 when not paged.
++ */
++struct mtk_ser_section {
++	const char	*name;
++	u32		base;
++	u32		words;
++	u32		first;
++	int		page;
++};
++
++/* struct mtk_ser_snapshot -	Register state captured at the start of a SER
++ * @count:		Number of SERs since boot.
++ * @time_ns:		local_clock() at the capture, the dmesg time base.
++ * @num_sections:	Sections used by the last capture.
++ * @num_words:		Capacity of @regs.
++ * @used_words:		Words used by the last capture.
++ * @section:		Section table of the last capture.
++ * @regs:		Register words of all sections.
++ */
++struct mtk_ser_snapshot {
++	u32			count;
++	u64			time_ns;
++	unsigned int		num_sections;
++	unsigned int		num_words;
++	unsigned int		used_words;
++	struct mtk_ser_section	section[MTK_SER_MAX_SECTIONS];
++	u32			regs[];
++};
++
+ enum mkt_eth_capabilities {
+ 	MTK_RGMII_BIT = 0,
+ 	MTK_TRGMII_BIT,
+@@ -1497,6 +1537,10 @@ struct mtk_eth {
+ 	struct mutex			qdma_page_lock;
+ 
+ 	struct dentry			*mtk_dbg_root;
++
++	/* Serialize the SER register snapshot against its debugfs reader. */
++	struct mutex			ser_lock;
++	struct mtk_ser_snapshot		*ser_snapshot;
+ };
+ 
+ /* struct mtk_mac -	the structure that holds the info about the MACs of the
+--- a/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
+@@ -723,6 +723,61 @@ static const struct file_operations mtk_
+ 	.llseek = default_llseek,
+ };
+ 
++static int mtk_ser_regs_show(struct seq_file *m, void *v)
++{
++	struct mtk_eth *eth = m->private;
++	struct mtk_ser_snapshot *snap = eth->ser_snapshot;
++	const struct mtk_ser_section *sec;
++	const u32 *regs;
++	unsigned int i, j;
++	u64 ts;
++
++	mutex_lock(&eth->ser_lock);
++	if (!snap->count) {
++		seq_puts(m, "no SER since boot\n");
++		goto out;
++	}
++
++	ts = snap->time_ns;
++	seq_printf(m, "SER %u at [%5llu.%06llu]\n", snap->count,
++		   ts / NSEC_PER_SEC, (ts % NSEC_PER_SEC) / NSEC_PER_USEC);
++
++	for (i = 0; i < snap->num_sections; i++) {
++		sec = &snap->section[i];
++		regs = &snap->regs[sec->first];
++
++		seq_printf(m, "\n==================== %s ====================\n",
++			   sec->name);
++		if (sec->page >= 0)
++			seq_printf(m, "QDMA PAGE:%x\n", sec->page);
++		for (j = 0; j + 4 <= sec->words; j += 4)
++			seq_printf(m, "0x%08x: %08x %08x %08x %08x\n",
++				   sec->base + j * 4, regs[j], regs[j + 1],
++				   regs[j + 2], regs[j + 3]);
++	}
++out:
++	mutex_unlock(&eth->ser_lock);
++
++	return 0;
++}
++
++/* The MT7988 dump is about 40 KB of text; a plain single_open() would
++ * rerun show() for every doubling of the seq_file buffer.
++ */
++static int mtk_ser_regs_open(struct inode *inode, struct file *file)
++{
++	return single_open_size(file, mtk_ser_regs_show, inode->i_private,
++				48 * 1024);
++}
++
++static const struct file_operations mtk_ser_regs_fops = {
++	.owner = THIS_MODULE,
++	.open = mtk_ser_regs_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = single_release,
++};
++
+ static void mtk_qdma_sch_txq_init(struct mtk_eth *eth)
+ {
+ 	const struct mtk_soc_data *soc = eth->soc;
+@@ -1030,5 +1085,9 @@ void mtk_eth_dbg_init(struct mtk_eth *et
+ 	debugfs_create_file("ser_trigger", 0200, eth->mtk_dbg_root, eth,
+ 			    &mtk_ser_trigger_fops);
+ 
++	if (eth->ser_snapshot)
++		debugfs_create_file("ser_regs", 0444, eth->mtk_dbg_root, eth,
++				    &mtk_ser_regs_fops);
++
+ 	mtk_qdma_sch_txq_init(eth);
+ }

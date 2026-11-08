@@ -45,7 +45,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static irqreturn_t mtk_handle_irq_tx(int irq, void *_eth)
  {
  	struct mtk_eth *eth = _eth;
-@@ -6480,6 +6495,7 @@ static int mtk_probe(struct platform_dev
+@@ -6591,6 +6606,7 @@ static int mtk_probe(struct platform_dev
  					       dev_name(eth->dev), &eth->rx_napi[0]);
  			if (err)
  				goto err_free_dev;
@@ -53,7 +53,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  			if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSS)) {
  				for (i = 1; i < MTK_RX_RSS_NUM; i++) {
-@@ -6490,6 +6506,9 @@ static int mtk_probe(struct platform_dev
+@@ -6601,6 +6617,9 @@ static int mtk_probe(struct platform_dev
  							       &eth->rx_napi[MTK_RSS_RING(i)]);
  					if (err)
  						goto err_free_dev;
