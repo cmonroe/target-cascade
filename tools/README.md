@@ -47,10 +47,9 @@ reference, already done):
     kconfig.pl '>' <upstream an7581 config>  <old feed an7581 config>  > delta-airoha
     kconfig.pl '+' delta-airoha delta-mediatek     # mediatek last: DEFAULT_BBR wins
 
-Curated resolutions carried in the delta: BBR default congestion
-control (fleet-wide), cpufreq default governor stays USERSPACE
-(mediatek fleet parity; AN7581 boards get the performance governor from
-`arm64/base-files/etc/init.d/cpufreq-airoha`).
+Curated resolutions in the delta: BBR default congestion control
+(fleet-wide), and performance as the default cpufreq governor on every
+board.
 
 ## Refresh gates (run after every upstream rebase or vendor drop)
 

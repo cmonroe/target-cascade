@@ -15,7 +15,7 @@
 
 / {
 	model = "SmartRG SDG-8732v";
-	compatible = "smartrg,sdg-8732v", "mediatek,mt7987a";
+	compatible = "smartrg,sdg-8732v", "mediatek,mt7987a", "mediatek,mt7987";
 };
 
 &radio0 {

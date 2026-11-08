@@ -1,0 +1,29 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Thu, 05 Nov 2026 16:31:25 -0800
+Subject: [PATCH] cpufreq: dt-platdev: block MT7987, MT7988A and MT7988D
+
+mediatek-cpufreq drives the CPU clock of MT7987 and MT7988, and Vproc
+on MT7988. A kernel that also builds cpufreq-dt gives their CPUs to
+cpufreq-dt, because the CPU nodes have an operating-points-v2 table.
+mediatek-cpufreq then fails to register. On MT7988, cpufreq-dt finds
+no cpu-supply and changes the clock rate without a change of Vproc. On
+both SoCs, it changes the ARM PLL without the switch to the
+intermediate clock.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/cpufreq/cpufreq-dt-platdev.c |    3 +++
+ 1 file changed, 3 insertions(+)
+
+--- a/drivers/cpufreq/cpufreq-dt-platdev.c
++++ b/drivers/cpufreq/cpufreq-dt-platdev.c
+@@ -134,6 +134,9 @@ static const struct of_device_id blockli
+ 	{ .compatible = "mediatek,mt2712", },
+ 	{ .compatible = "mediatek,mt7622", },
+ 	{ .compatible = "mediatek,mt7623", },
++	{ .compatible = "mediatek,mt7987", },
++	{ .compatible = "mediatek,mt7988a", },
++	{ .compatible = "mediatek,mt7988d", },
+ 	{ .compatible = "mediatek,mt8167", },
+ 	{ .compatible = "mediatek,mt817x", },
+ 	{ .compatible = "mediatek,mt8173", },
