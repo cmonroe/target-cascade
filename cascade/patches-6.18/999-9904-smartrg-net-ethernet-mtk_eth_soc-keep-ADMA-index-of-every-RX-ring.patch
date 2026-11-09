@@ -1,0 +1,41 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 09 Nov 2026 12:13:01 -0800
+Subject: [PATCH] net: ethernet: mtk_eth_soc: keep ADMA index of every RX ring
+
+The SER monitor checks four ADMA RX rings, but its store for the last
+DMA index of each ring has three entries. The index of ring 3 lands in
+the GDM1 TX packet count. The ADMA RX check and the TX checks of the
+first MAC then compare against a wrong value and can miss a stall on a
+SoC with four rings.
+
+Size the store and the loop with MTK_MAX_RX_RING_NUM.
+
+Fixes: c23ea6df28d8 ("net: ethernet: mtk_eth_soc: refactor SER monitor")
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c |    2 +-
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h |    2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -5007,7 +5007,7 @@ skip_gmac:
+ 	}
+ 
+ 	/* ADMA sanity checks */
+-	for (i = 0; i < 4; i++) {
++	for (i = 0; i < MTK_MAX_RX_RING_NUM; i++) {
+ 		if (!mtk_r32(eth, reg_map->pdma.rx_ptr + (i * 0x100)))
+ 			continue;
+ 
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -1621,7 +1621,7 @@ struct mtk_eth {
+ 		struct delayed_work monitor_work;
+ 		atomic_t force;
+ 		u32 wdidx[3];
+-		u32 adidx[3];
++		u32 adidx[MTK_MAX_RX_RING_NUM];
+ 		u32 gdm_txgp_cnt[3];
+ 		u32 gdm_rxgp_cnt[3];
+ 		u32 gdm_rxfc_cnt[3];
