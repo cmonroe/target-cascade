@@ -1,0 +1,33 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 09 Nov 2026 12:26:51 -0800
+Subject: [PATCH] net: ethernet: mtk_eth_soc: read TX descriptors after DRX
+
+mtk_poll_tx_qdma() reads the DRX pointer and then the owner bit of
+each descriptor up to it. mtk_r32() has no read barrier, so on a ring
+that is not mapped as Device memory the CPU can complete the load of
+an owner bit before the load of DRX. The loop then finds a descriptor
+that DRX passed without its owner bit, and stops. If mtk_napi_tx()
+cleared the TX done status after that completion, no interrupt
+follows, and the buffers stay in the ring until the next TX
+completion.
+
+dma_rmb() orders the descriptor loads after the load of DRX on every
+ring type.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c |    3 +++
+ 1 file changed, 3 insertions(+)
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -2793,6 +2793,9 @@ static int mtk_poll_tx_qdma(struct mtk_e
+ 	cpu = ring->last_free_ptr;
+ 	dma = mtk_r32(eth, reg_map->qdma.drx_ptr);
+ 
++	/* A descriptor that DRX passed has its owner bit; read it after DRX */
++	dma_rmb();
++
+ 	desc = mtk_qdma_phys_to_virt(ring, cpu);
+ 	xdp_frame_bulk_init(&bq);
+ 

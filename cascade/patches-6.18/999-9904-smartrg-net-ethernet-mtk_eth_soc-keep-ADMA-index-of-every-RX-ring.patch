@@ -19,7 +19,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -5010,7 +5010,7 @@ skip_gmac:
+@@ -5013,7 +5013,7 @@ skip_gmac:
  	}
  
  	/* ADMA sanity checks */
