@@ -15,7 +15,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -5344,15 +5344,10 @@ static void mtk_prepare_for_reset(struct
+@@ -5347,15 +5347,10 @@ static void mtk_prepare_for_reset(struct
  	int i;
  
  	/* set FE PPE ports link down */
@@ -35,7 +35,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	}
  
  	/* adjust PPE configurations to prepare for reset */
-@@ -5373,7 +5368,6 @@ static void mtk_pending_work(struct work
+@@ -5376,7 +5371,6 @@ static void mtk_pending_work(struct work
  {
  	struct mtk_eth *eth = container_of(work, struct mtk_eth, pending_work);
  	unsigned long restart = 0;
@@ -43,7 +43,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	int i;
  
  	rtnl_lock();
-@@ -5417,19 +5411,6 @@ static void mtk_pending_work(struct work
+@@ -5420,19 +5414,6 @@ static void mtk_pending_work(struct work
  		}
  	}
  

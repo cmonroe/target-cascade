@@ -1,0 +1,31 @@
+From: Piotr Kubik <piotr.kubik@adtran.com>
+Date: Mon, 09 Nov 2026 15:22:14 +0100
+Subject: [PATCH] net: ethernet: mtk_eth_soc: read RX descriptor words after DONE
+
+mtk_rx_get_desc() tests the DONE bit in rxd2, then reads the other
+descriptor words with READ_ONCE(), which does not order the loads.
+Without a read barrier, the CPU can complete those loads before the
+load of rxd2 and take the words of the previous packet in the same
+slot. This can happen on each ring that is not mapped as Device
+memory, for example the MT7986 ethernet SRAM and the MT7987 rings.
+
+dma_rmb() orders the loads on every ring type, so the receive path
+does not depend on the memory attributes of the ring.
+
+Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
+---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c |    3 +++
+ 1 file changed, 3 insertions(+)
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -1399,6 +1399,9 @@ static bool mtk_rx_get_desc(struct mtk_e
+ 	if (!(rxd->rxd2 & RX_DMA_DONE))
+ 		return false;
+ 
++	/* The engine writes rxd2 last; read the other words after it */
++	dma_rmb();
++
+ 	rxd->rxd1 = READ_ONCE(dma_rxd->rxd1);
+ 	rxd->rxd3 = READ_ONCE(dma_rxd->rxd3);
+ 	rxd->rxd4 = READ_ONCE(dma_rxd->rxd4);
