@@ -425,10 +425,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  void mtk_eth_dbg_init(struct mtk_eth *eth)
  {
  	eth->mtk_dbg_root = debugfs_create_dir("mtk_eth", NULL);
-@@ -370,4 +738,6 @@ void mtk_eth_dbg_init(struct mtk_eth *et
+@@ -370,6 +738,8 @@ void mtk_eth_dbg_init(struct mtk_eth *et
  
  	debugfs_create_file("qdma_pppq", 0444, eth->mtk_dbg_root, eth,
  			    &mtk_qdma_pppq_fops);
 +
 +	mtk_qdma_sch_txq_init(eth);
  }
+ 
+ void mtk_eth_dbg_exit(struct mtk_eth *eth)

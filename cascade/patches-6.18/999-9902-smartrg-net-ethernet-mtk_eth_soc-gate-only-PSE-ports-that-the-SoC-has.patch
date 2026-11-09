@@ -66,7 +66,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mtk_wed_fe_reset_complete();
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-@@ -1889,16 +1889,15 @@ int mtk_flow_offload_cmd(struct mtk_eth
+@@ -1890,16 +1890,15 @@ int mtk_flow_offload_cmd(struct mtk_eth
  void mtk_flow_offload_cleanup(struct mtk_eth *eth, struct list_head *list);
  void mtk_eth_set_dma_device(struct mtk_eth *eth, struct device *dma_dev);
  

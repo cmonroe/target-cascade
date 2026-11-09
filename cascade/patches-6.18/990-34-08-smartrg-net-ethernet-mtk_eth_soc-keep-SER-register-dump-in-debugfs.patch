@@ -318,7 +318,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  static void mtk_qdma_sch_txq_init(struct mtk_eth *eth)
  {
  	const struct mtk_soc_data *soc = eth->soc;
-@@ -1030,5 +1085,9 @@ void mtk_eth_dbg_init(struct mtk_eth *et
+@@ -1030,6 +1085,10 @@ void mtk_eth_dbg_init(struct mtk_eth *et
  	debugfs_create_file("ser_trigger", 0200, eth->mtk_dbg_root, eth,
  			    &mtk_ser_trigger_fops);
  
@@ -328,3 +328,4 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 +
  	mtk_qdma_sch_txq_init(eth);
  }
+ 

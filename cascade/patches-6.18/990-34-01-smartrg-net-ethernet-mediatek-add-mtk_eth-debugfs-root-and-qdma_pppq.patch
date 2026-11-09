@@ -3,7 +3,9 @@ Date: Wed, 20 May 2026 03:40:03 -0700
 Subject: [PATCH] net: ethernet: mediatek: add mtk_eth debugfs root and qdma_pppq
 
 Create /sys/kernel/debug/mtk_eth/ directory and host the existing
-qdma_pppq node under it.
+qdma_pppq node under it. mtk_remove() and the probe error path remove
+the directory, because its files point to the mtk_eth that the driver
+frees, and a later probe cannot create the directory while it exists.
 
 qdma_pppq is a per-egress-queue summary showing for every active
 TX queue the owning interface (with "(ack)" annotation on high 
@@ -26,10 +28,10 @@ while a reset reopens the device.
 Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c     |   15 ++
- drivers/net/ethernet/mediatek/mtk_eth_soc.h     |   21 ++
- drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c |  178 ++++++++++++++++++++++++
- 3 files changed, 214 insertions(+)
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c     |   18 +
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h     |   22 +
+ drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c |  184 ++++++++++++++
+ 3 files changed, 224 insertions(+)
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
@@ -137,6 +139,23 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	/* we run 2 devices on the same DMA ring so we need a dummy device
+@@ -6273,6 +6288,7 @@ err_deinit_ppe:
+ 	 * hardware; cancel it before anything below is torn down.
+ 	 */
+ 	cancel_work_sync(&eth->pending_work);
++	mtk_eth_dbg_exit(eth);
+ 	if (eth->dummy_dev) {
+ 		netif_napi_del(&eth->tx_napi);
+ 		netif_napi_del(&eth->rx_napi);
+@@ -6299,6 +6315,8 @@ static void mtk_remove(struct platform_d
+ 	struct mtk_mac *mac;
+ 	int i;
+ 
++	mtk_eth_dbg_exit(eth);
++
+ 	/* stop all devices to make sure that dma is properly shut down */
+ 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+ 		if (!eth->netdev[i])
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 @@ -18,10 +18,13 @@
@@ -191,11 +210,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  };
  
  /* struct mtk_mac -	the structure that holds the info about the MACs of the
-@@ -1727,5 +1747,6 @@ static inline bool mtk_qtx_sch_is_v3_lay
+@@ -1727,5 +1747,7 @@ static inline bool mtk_qtx_sch_is_v3_lay
  }
  
  bool mtk_queue_has_rate_cap(struct mtk_eth *eth, unsigned int idx);
 +void mtk_eth_dbg_init(struct mtk_eth *eth);
++void mtk_eth_dbg_exit(struct mtk_eth *eth);
  
  #endif /* MTK_ETH_H */
 --- a/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
@@ -214,7 +234,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  struct mtk_flow_addr_info
  {
-@@ -193,3 +197,177 @@ int mtk_ppe_debugfs_init(struct mtk_ppe
+@@ -193,3 +197,183 @@ int mtk_ppe_debugfs_init(struct mtk_ppe
  
  	return 0;
  }
@@ -391,4 +411,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +
 +	debugfs_create_file("qdma_pppq", 0444, eth->mtk_dbg_root, eth,
 +			    &mtk_qdma_pppq_fops);
++}
++
++void mtk_eth_dbg_exit(struct mtk_eth *eth)
++{
++	debugfs_remove_recursive(eth->mtk_dbg_root);
++	eth->mtk_dbg_root = NULL;
 +}

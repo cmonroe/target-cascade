@@ -1,0 +1,45 @@
+From: Piotr Kubik <piotr.kubik@adtran.com>
+Date: Mon, 09 Nov 2026 15:49:28 +0100
+Subject: [PATCH] net: ethernet: mtk_ppe: remove the mtk_ppe debugfs directory
+
+mtk_ppe_debugfs_init() creates /sys/kernel/debug/mtk_ppe with files
+that point to the mtk_eth, and nothing removes the directory. After an
+unbind, a read of these files uses the freed mtk_eth, and a later
+probe cannot create the directory again. Keep its dentry and remove it
+with the mtk_eth directory.
+
+Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
+---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h     |    1 +
+ drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c |    3 +++
+ 2 files changed, 4 insertions(+)
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -1537,6 +1537,7 @@ struct mtk_eth {
+ 	struct mutex			qdma_page_lock;
+ 
+ 	struct dentry			*mtk_dbg_root;
++	struct dentry			*mtk_ppe_dbg_root;
+ 
+ 	/* Serialize the SER register snapshot against its debugfs reader. */
+ 	struct mutex			ser_lock;
+--- a/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
+@@ -205,6 +205,7 @@ int mtk_ppe_debugfs_init(struct mtk_eth
+ 	root = debugfs_create_dir("mtk_ppe", NULL);
+ 	if (IS_ERR(root))
+ 		return PTR_ERR(root);
++	eth->mtk_ppe_dbg_root = root;
+ 
+ 	debugfs_create_file("entries", S_IRUGO, root, eth, &mtk_ppe_debugfs_foe_all_fops);
+ 	debugfs_create_file("bind", S_IRUGO, root, eth, &mtk_ppe_debugfs_foe_bind_fops);
+@@ -1094,6 +1095,8 @@ void mtk_eth_dbg_init(struct mtk_eth *et
+ 
+ void mtk_eth_dbg_exit(struct mtk_eth *eth)
+ {
++	debugfs_remove_recursive(eth->mtk_ppe_dbg_root);
++	eth->mtk_ppe_dbg_root = NULL;
+ 	debugfs_remove_recursive(eth->mtk_dbg_root);
+ 	eth->mtk_dbg_root = NULL;
+ }
