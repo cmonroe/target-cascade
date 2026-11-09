@@ -1,0 +1,48 @@
+From: Piotr Kubik <piotr.kubik@adtran.com>
+Date: Mon, 09 Nov 2026 15:22:59 +0100
+Subject: [PATCH] net: ethernet: mtk_eth_soc: use dev_close() on remove
+
+mtk_remove() calls mtk_stop() and phylink_disconnect_phy() for each
+registered device without RTNL, also for a device that is down.
+phylink asserts RTNL in both calls. mtk_stop() of a device that is
+down underflows the DMA refcount, or stops the DMA while another
+device still runs, and unregister_netdev() later stops each device
+that was up a second time.
+
+dev_close() under RTNL stops only the devices that are up, through
+ndo_stop, and marks them down, so that the unregister does not stop
+them again.
+
+Fixes: 79e9a4143852 ("net: ethernet: mediatek: fix issue of driver removal with interface is up")
+Fixes: b8fc9f30821e ("net: ethernet: mediatek: Add basic PHYLINK support")
+Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
+---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c |   10 ++++------
+ 1 file changed, 4 insertions(+), 6 deletions(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -6442,19 +6442,17 @@ err_destroy_sgmii:
+ static void mtk_remove(struct platform_device *pdev)
+ {
+ 	struct mtk_eth *eth = platform_get_drvdata(pdev);
+-	struct mtk_mac *mac;
+ 	int i;
+ 
+ 	mtk_eth_dbg_exit(eth);
+ 
+ 	/* stop all devices to make sure that dma is properly shut down */
++	rtnl_lock();
+ 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+-		if (!eth->netdev[i])
+-			continue;
+-		mtk_stop(eth->netdev[i]);
+-		mac = netdev_priv(eth->netdev[i]);
+-		phylink_disconnect_phy(mac->phylink);
++		if (eth->netdev[i])
++			dev_close(eth->netdev[i]);
+ 	}
++	rtnl_unlock();
+ 
+ 	mtk_wed_exit();
+ 	mtk_hw_deinit(eth);
