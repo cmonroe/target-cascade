@@ -21,10 +21,10 @@ Fixes: 93e4649efa96 ("net: dsa: provide a software untagging function on RX for 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
  include/linux/netdevice.h          |    2 ++
- net/dsa/user.c                     |   25 +++++++++++++++++++++++++
+ net/dsa/user.c                     |   24 ++++++++++++++++++++++++
  net/netfilter/nf_flow_table_path.c |   18 ++++++++++++++++++
  net/netfilter/xt_FLOWOFFLOAD.c     |   17 +++++++++++++++++
- 4 files changed, 62 insertions(+)
+ 4 files changed, 61 insertions(+)
 
 --- a/include/linux/netdevice.h
 +++ b/include/linux/netdevice.h
@@ -39,13 +39,12 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			u8 wdma_idx;
 --- a/net/dsa/user.c
 +++ b/net/dsa/user.c
-@@ -2546,6 +2546,30 @@ static void dsa_user_get_stats64(struct
+@@ -2546,6 +2546,29 @@ static void dsa_user_get_stats64(struct
  		dev_get_tstats64(dev, s);
  }
  
 +/* The VLAN that the receive path removes, see dsa_software_vlan_untag() */
 +static void dsa_user_fill_forward_path_untag(struct dsa_port *dp,
-+					     struct net_device *dev,
 +					     struct net_device_path *path)
 +{
 +	struct dsa_switch *cpu_ds = dp->cpu_dp->ds;
@@ -57,10 +56,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	if (!dp->ds->untag_vlan_aware_bridge_pvid)
 +		return;
 +	/* dp->bridge is freed without an RCU grace period, use the adjacency */
-+	br = netdev_master_upper_dev_get_rcu(dev);
++	br = netdev_master_upper_dev_get_rcu(dp->user);
 +	if (!br || !netif_is_bridge_master(br) || !br_vlan_enabled(br))
 +		return;
-+	if (br_vlan_get_proto(br, &proto) || br_vlan_get_pvid_rcu(dev, &pvid))
++	if (br_vlan_get_proto(br, &proto) || br_vlan_get_pvid_rcu(dp->user, &pvid))
 +		return;
 +
 +	path->dsa.untag_vid = pvid;
@@ -70,11 +69,11 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int dsa_user_fill_forward_path(struct net_device_path_ctx *ctx,
  				      struct net_device_path *path)
  {
-@@ -2557,6 +2581,7 @@ static int dsa_user_fill_forward_path(st
+@@ -2557,6 +2580,7 @@ static int dsa_user_fill_forward_path(st
  	path->type = DEV_PATH_DSA;
  	path->dsa.proto = cpu_dp->tag_ops->proto;
  	path->dsa.port = dp->index;
-+	dsa_user_fill_forward_path_untag(dp, ctx->dev, path);
++	dsa_user_fill_forward_path_untag(dp, path);
  	ctx->dev = conduit;
  
  	return 0;
