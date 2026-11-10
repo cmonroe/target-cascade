@@ -2,30 +2,32 @@ From: Chad Monroe <chad@monroe.io>
 Date: Tue, 09 Apr 2024 15:02:01 -0700
 Subject: [PATCH] net: bridge: fixups/hacks for SmartOS
 
-SmartOS needs to enslave VLAN devices to a VLAN-aware bridge
-for xconnect still.
+SmartOS enslaves VLAN devices to the VLAN-aware bridge for
+xconnect, because wan is not part of br0. DSA denies this, so the
+check is disabled.
 
-1. adjust BR_PORT_FLAGS_HW_OFFLOAD to not attempt multicast
-   to unicast offloading. the only DSA driver we currently use
-   is mt7530 and it does not support it. reduce log spam.
-2. wan is not part of br0 but vlan devices might need to be
-   added to the bridge for xconnect.
+BR_HAIRPIN_MODE and BR_ISOLATED are not offered to the switch
+driver: mt7530 refuses them, and each refusal logs an error.
+BR_MULTICAST_TO_UNICAST stays offered, so that a switch driver can
+refuse it. A switch that forwards a group in hardware sends it as
+multicast, and the per-host port groups of multicast_to_unicast
+make the bridge delete the hardware group entry of a port while a
+permanent group of that port remains.
 
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- net/bridge/br_switchdev.c |    3 +--
+ net/bridge/br_switchdev.c |    2 +-
  net/dsa/user.c            |    3 +++
- 2 files changed, 4 insertions(+), 2 deletions(-)
+ 2 files changed, 4 insertions(+), 1 deletion(-)
 
 --- a/net/bridge/br_switchdev.c
 +++ b/net/bridge/br_switchdev.c
-@@ -84,8 +84,7 @@ bool nbp_switchdev_allowed_egress(const
- 
+@@ -85,7 +85,7 @@ bool nbp_switchdev_allowed_egress(const
  /* Flags that can be offloaded to hardware */
  #define BR_PORT_FLAGS_HW_OFFLOAD (BR_LEARNING | BR_FLOOD | BR_PORT_MAB | \
--				  BR_MCAST_FLOOD | BR_BCAST_FLOOD | BR_PORT_LOCKED | \
+ 				  BR_MCAST_FLOOD | BR_BCAST_FLOOD | BR_PORT_LOCKED | \
 -				  BR_HAIRPIN_MODE | BR_ISOLATED | BR_MULTICAST_TO_UNICAST)
-+				  BR_MCAST_FLOOD | BR_BCAST_FLOOD | BR_PORT_LOCKED) 
++				  BR_MULTICAST_TO_UNICAST)
  
  int br_switchdev_set_port_flag(struct net_bridge_port *p,
  			       unsigned long flags,
