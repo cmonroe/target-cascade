@@ -63,9 +63,13 @@ define Device/polecat
   ARTIFACT/an7581-bl31-uboot.fip := an7581-bl31-uboot smartrg_dragontail
   ARTIFACT/an7581-bl2-bl31-uboot.bin := an7581-emmc-bl2-bl31-uboot smartrg_dragontail
   DTC_FLAGS += -@
-  IMAGES := root.squashfs img
+  IMAGES := root.squashfs img uart-recovery.tgz
   IMAGE/root.squashfs := SrgDisk
   IMAGE/img := srgImage
+  IMAGE/uart-recovery.tgz := SrgRecoveryPack
+  # the generic name carries the filesystem (-squashfs-), which means nothing
+  # for this device's outputs; SrgDisk and srgImage name their own files
+  DEVICE_IMG_NAME = $$(DEVICE_IMG_PREFIX)-$$(2)
   export DEVICE_DTS
 endef
 TARGET_DEVICES := polecat
@@ -208,6 +212,16 @@ define Build/srgImage
 	bash -c "CDT= $(SRGRUN) RUNIMG $(BINNAME) $(VERNAME) $(IMG_PREFIX)" & pid=$$!; \
 	bash -c "CDT=factory $(SRGRUN) RUNIMG $(BINNAME) $(VERNAME) $(IMG_PREFIX)"; ret=$$?; \
 	wait $$pid && exit $$ret
+endef
+
+# The standalone recovery archive: uart-recovery packs itself, mtk_uartboot,
+# its README, the board table and the boot files of every MediaTek board with
+# the FIT and the squashfs of this build, for a PC without a build area. Last
+# in IMAGES, because it takes the squashfs and the FIT that SrgDisk published;
+# the link gives the archive a fixed name, as fit-multi.itb has one.
+define Build/SrgRecoveryPack
+	$(STAGING_DIR_HOST)/bin/uart-recovery --pack $@ --build_area $(TOPDIR)
+	ln -sf $(IMG_PREFIX)-polecat-uart-recovery.tgz $(BIN_DIR)/uart-recovery.tgz
 endef
 
 define Image/Flash/mkflash_emmc
