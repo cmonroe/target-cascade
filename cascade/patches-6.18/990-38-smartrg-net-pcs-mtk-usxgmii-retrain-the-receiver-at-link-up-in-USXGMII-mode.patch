@@ -1,0 +1,122 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 09 Nov 2026 12:31:26 -0800
+Subject: [PATCH] net: pcs: mtk-usxgmii: retrain the receiver at link-up in USXGMII mode
+
+A PHY can start its system interface before the media link. The
+receiver then adapts once, at its first lock, and keeps that result.
+On a board with a long USXGMII trace this result can be marginal, and
+the MAC counts FCS errors on receive until a restart.
+
+The PCS configuration and the T-PHY reset run at link-up in USXGMII
+mode too, when the PHY signal is stable. In-band mode reads the link
+from the PCS, so link-up waits until the PCS reports the link and the
+partner word again. Without the wait phylink sees a link flap, which
+257a78c6519c ("net: pcs: mtk-usxgmii: fix link flap on Aeonsemi and
+mtk-usxgmii") avoided with no reset in this mode.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/pcs/pcs-mtk-usxgmii.c |   53 +++++++++++++++++++---------
+ 1 file changed, 37 insertions(+), 16 deletions(-)
+
+--- a/drivers/net/pcs/pcs-mtk-usxgmii.c
++++ b/drivers/net/pcs/pcs-mtk-usxgmii.c
+@@ -7,6 +7,7 @@
+ 
+ #include <linux/clk.h>
+ #include <linux/io.h>
++#include <linux/iopoll.h>
+ #include <linux/mfd/syscon.h>
+ #include <linux/mdio.h>
+ #include <linux/mutex.h>
+@@ -302,27 +303,25 @@ static void mtk_usxgmii_pcs_get_fixed_sp
+ 	state->duplex = DUPLEX_FULL;
+ }
+ 
+-static void mtk_usxgmii_pcs_get_an_state(struct mtk_usxgmii_pcs *mpcs,
+-					 struct phylink_link_state *state)
++static u16 mtk_usxgmii_pcs_get_lpa(struct mtk_usxgmii_pcs *mpcs)
+ {
+-	u16 lpa;
+-
+ 	/* Refresh LPA by toggling LPA_LATCH */
+ 	mtk_m32(mpcs, RG_PCS_AN_STS0, USXGMII_LPA_LATCH, USXGMII_LPA_LATCH);
+ 	ndelay(1020);
+ 	mtk_m32(mpcs, RG_PCS_AN_STS0, USXGMII_LPA_LATCH, 0);
+ 	ndelay(1020);
+-	lpa = FIELD_GET(USXGMII_LPA, mtk_r32(mpcs, RG_PCS_AN_STS0));
+ 
+-	phylink_decode_usxgmii_word(state, lpa);
++	return FIELD_GET(USXGMII_LPA, mtk_r32(mpcs, RG_PCS_AN_STS0));
+ }
+ 
+-static void mtk_usxgmii_pcs_get_state(struct phylink_pcs *pcs,
+-				      unsigned int neg_mode,
+-				      struct phylink_link_state *state)
++static void mtk_usxgmii_pcs_get_an_state(struct mtk_usxgmii_pcs *mpcs,
++					 struct phylink_link_state *state)
+ {
+-	struct mtk_usxgmii_pcs *mpcs = pcs_to_mtk_usxgmii_pcs(pcs);
++	phylink_decode_usxgmii_word(state, mtk_usxgmii_pcs_get_lpa(mpcs));
++}
+ 
++static bool mtk_usxgmii_pcs_get_link(struct mtk_usxgmii_pcs *mpcs)
++{
+ 	/* Refresh USXGMII link status by toggling RG_PCS_AN_STATUS_UPDATE */
+ 	mtk_m32(mpcs, RG_PCS_RX_STATUS0, RG_PCS_RX_STATUS_UPDATE,
+ 		RG_PCS_RX_STATUS_UPDATE);
+@@ -330,9 +329,23 @@ static void mtk_usxgmii_pcs_get_state(st
+ 	mtk_m32(mpcs, RG_PCS_RX_STATUS0, RG_PCS_RX_STATUS_UPDATE, 0);
+ 	ndelay(1020);
+ 
+-	/* Read USXGMII link status */
+-	state->link = FIELD_GET(RG_PCS_RX_LINK_STATUS,
+-				mtk_r32(mpcs, RG_PCS_RX_STATUS0));
++	return FIELD_GET(RG_PCS_RX_LINK_STATUS,
++			 mtk_r32(mpcs, RG_PCS_RX_STATUS0));
++}
++
++static bool mtk_usxgmii_pcs_inband_link_ready(struct mtk_usxgmii_pcs *mpcs)
++{
++	return mtk_usxgmii_pcs_get_link(mpcs) &&
++	       (mtk_usxgmii_pcs_get_lpa(mpcs) & MDIO_USXGMII_LINK);
++}
++
++static void mtk_usxgmii_pcs_get_state(struct phylink_pcs *pcs,
++				      unsigned int neg_mode,
++				      struct phylink_link_state *state)
++{
++	struct mtk_usxgmii_pcs *mpcs = pcs_to_mtk_usxgmii_pcs(pcs);
++
++	state->link = mtk_usxgmii_pcs_get_link(mpcs);
+ 
+ 	/* Continuously repeat re-configuration sequence until link comes up */
+ 	if (!state->link) {
+@@ -359,9 +372,7 @@ static void mtk_usxgmii_pcs_link_up(stru
+ 				    int speed, int duplex)
+ {
+ 	struct mtk_usxgmii_pcs *mpcs = pcs_to_mtk_usxgmii_pcs(pcs);
+-
+-	if (interface == PHY_INTERFACE_MODE_USXGMII)
+-		return;
++	bool ready;
+ 
+ 	/* Reconfiguring USXGMII to ensure the quality of the RX signal
+ 	 * after the line side link up.
+@@ -369,6 +380,16 @@ static void mtk_usxgmii_pcs_link_up(stru
+ 	mtk_usxgmii_pcs_config(pcs, neg_mode, interface, NULL, false);
+ 	phy_reset(mpcs->xfi_tphy);
+ 	phy_set_mode_ext(mpcs->xfi_tphy, PHY_MODE_ETHERNET, interface);
++
++	if (interface != PHY_INTERFACE_MODE_USXGMII)
++		return;
++
++	/* In-band mode: phylink reads the link from this PCS, so a return
++	 * before the PCS has the link again shows as a link flap.
++	 */
++	if (read_poll_timeout(mtk_usxgmii_pcs_inband_link_ready, ready, ready,
++			      10000, 3000000, false, mpcs))
++		dev_warn(mpcs->dev, "no USXGMII link after the RX retrain\n");
+ }
+ 
+ static int mtk_usxgmii_pcs_enable(struct phylink_pcs *pcs)
