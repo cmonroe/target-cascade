@@ -16,7 +16,7 @@ the OOB, clear of the parity bytes.
 
 --- a/drivers/mtd/nand/spi/winbond.c
 +++ b/drivers/mtd/nand/spi/winbond.c
-@@ -166,6 +166,35 @@
+@@ -166,6 +166,35 @@ static int w25n02kv_ooblayout_free(struc
  	return 0;
  }
  
@@ -52,7 +52,7 @@ the OOB, clear of the parity bytes.
  static const struct mtd_ooblayout_ops w25n01kv_ooblayout = {
  	.ecc = w25n01kv_ooblayout_ecc,
  	.free = w25n02kv_ooblayout_free,
-@@ -176,6 +205,11 @@
+@@ -176,6 +205,11 @@ static const struct mtd_ooblayout_ops w2
  	.free = w25n02kv_ooblayout_free,
  };
  
@@ -64,7 +64,7 @@ the OOB, clear of the parity bytes.
  static int w25n01jw_ooblayout_ecc(struct mtd_info *mtd, int section,
  				  struct mtd_oob_region *region)
  {
-@@ -545,6 +579,15 @@
+@@ -545,6 +579,15 @@ static const struct spinand_info winbond
  					      &update_cache_variants),
  		     0,
  		     SPINAND_ECCINFO(&w25n02kv_ooblayout, w25n02kv_ecc_get_status)),
