@@ -1,0 +1,43 @@
+From: Koral Ilgun <koral.ilgun@smartrg.com>
+Date: Wed, 11 Nov 2026 13:50:26 -0800
+Subject: [PATCH] net: phy: aquantia: wait only after a write of the TX disable bit
+
+aqr_gen4_config_init() clears the global TX disable bit and then waits
+until the firmware clears its busy bit. The clear writes the register
+only when the bit is set, but the wait runs in both cases.
+
+On an AQR113C with firmware 5.6, the busy bit stayed set for longer
+than the 100 ms limit while TXDIS was already clear. The wait then
+timed out and config_init failed. The PHY attach failed, and the port
+stayed down until somebody opened it again.
+
+Wait only after the clear writes the register. The datasheet lists a
+TX disable write as a processor-intensive operation, and the Fixes
+commit added the wait for that write. The resume calls of the attach
+still poll the busy bit before the autonegotiation writes, and their
+result does not fail the attach.
+
+Fixes: bed90b06b681 ("net: phy: aquantia: clear PMD Global Transmit Disable bit during init")
+---
+ drivers/net/phy/aquantia/aquantia_main.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+--- a/drivers/net/phy/aquantia/aquantia_main.c
++++ b/drivers/net/phy/aquantia/aquantia_main.c
+@@ -1282,9 +1282,13 @@ static int aqr_gen4_config_init(struct p
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	ret = phy_clear_bits_mmd(phydev, MDIO_MMD_PMAPMD, MDIO_PMA_TXDIS,
+-				 MDIO_PMD_TXDIS_GLOBAL);
+-	if (ret)
++	/* An AQR113C with firmware 5.6 kept the busy bit set here for longer
++	 * than the wait allows, also with TXDIS already clear. So wait only
++	 * after the clear below writes the register.
++	 */
++	ret = phy_modify_mmd_changed(phydev, MDIO_MMD_PMAPMD, MDIO_PMA_TXDIS,
++				     MDIO_PMD_TXDIS_GLOBAL, 0);
++	if (ret <= 0)
+ 		return ret;
+ 
+ 	return aqr_gen1_wait_processor_intensive_op(phydev);

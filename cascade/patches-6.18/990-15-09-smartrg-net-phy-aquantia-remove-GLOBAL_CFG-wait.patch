@@ -16,11 +16,25 @@ so the register cannot return valid values anyway.
 As a result, the polling logic is dropped entirely.
 This reverts the workaround and avoids unnecessary initialization errors.
 
+The flag that enabled the polling then has no reader, so this patch
+removes it too.
+
 Signed-off-by: Cezary Wilmanski <cezary.wilmanski@adtran.com>
 ---
- drivers/net/phy/aquantia/aquantia_main.c |   21 +--------------------
- 1 file changed, 1 insertion(+), 20 deletions(-)
+ drivers/net/phy/aquantia/aquantia.h      |    1 -
+ drivers/net/phy/aquantia/aquantia_main.c |   19 +------------------
+ 2 files changed, 1 insertion(+), 19 deletions(-)
 
+--- a/drivers/net/phy/aquantia/aquantia.h
++++ b/drivers/net/phy/aquantia/aquantia.h
+@@ -241,7 +241,6 @@ struct aqr107_priv {
+ 	u64 fingerprint;
+ 	unsigned long leds_active_low;
+ 	unsigned long leds_active_high;
+-	bool wait_on_global_cfg;
+ 	struct aqr_global_syscfg global_cfg[AQR_NUM_GLOBAL_CFG];
+ 	struct aqr107_mib_stat mib;
+ 	struct task_struct *mib_thread;
 --- a/drivers/net/phy/aquantia/aquantia_main.c
 +++ b/drivers/net/phy/aquantia/aquantia_main.c
 @@ -1126,21 +1126,7 @@ static int aqr_gen2_fill_interface_modes
@@ -46,3 +60,15 @@ Signed-off-by: Cezary Wilmanski <cezary.wilmanski@adtran.com>
  
  	ret = aqr_gen2_provision_usxgmii(phydev);
  	if (ret)
+@@ -1290,11 +1276,8 @@ static int aqr111_get_features(struct ph
+ 
+ static int aqr_gen4_config_init(struct phy_device *phydev)
+ {
+-	struct aqr107_priv *priv = phydev->priv;
+ 	int ret;
+ 
+-	priv->wait_on_global_cfg = true;
+-
+ 	ret = aqr_gen3_config_init(phydev);
+ 	if (ret < 0)
+ 		return ret;
