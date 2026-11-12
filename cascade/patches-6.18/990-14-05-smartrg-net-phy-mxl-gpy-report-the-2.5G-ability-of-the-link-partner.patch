@@ -1,0 +1,40 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Wed, 11 Nov 2026 16:20:00 -0800
+Subject: [PATCH] net: phy: mxl-gpy: report the 2.5G ability of the link partner
+
+The MxL86211C sets the 2.5GBASE-T ability of its link partner in the
+MultiGBASE-T AN status register, but its datasheet reserves the local
+and remote receiver status bits of that register. With the OpenWrt
+patch "net: phy: c45: check validity of 10GbE link-partner
+advertisement", the generic link partner read takes the multi-gigabit
+abilities as valid only when both status bits are set. ethtool then
+shows a link partner without 2500baseT at a 2.5G link.
+
+Read the register in the driver and take the 2.5G ability of the link
+partner from it.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/phy/mxl-gpy.c |   11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+--- a/drivers/net/phy/mxl-gpy.c
++++ b/drivers/net/phy/mxl-gpy.c
+@@ -725,6 +725,17 @@ static int gpy_read_status(struct phy_de
+ 		if (ret < 0)
+ 			return ret;
+ 
++		/* The MxL86211C reserves the receiver status bits of the
++		 * MultiGBASE-T AN status register, so the generic code takes
++		 * the 2.5G ability of the link partner as not valid.
++		 */
++		ret = phy_read_mmd(phydev, MDIO_MMD_AN, MDIO_AN_10GBT_STAT);
++		if (ret < 0)
++			return ret;
++		linkmode_mod_bit(ETHTOOL_LINK_MODE_2500baseT_Full_BIT,
++				 phydev->lp_advertising,
++				 ret & MDIO_AN_10GBT_STAT_LP2_5G);
++
+ 		/* Read the link partner's 1G advertisement */
+ 		ret = phy_read(phydev, MII_STAT1000);
+ 		if (ret < 0)
