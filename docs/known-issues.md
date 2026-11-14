@@ -330,3 +330,85 @@ seen to fail.
   results message that does not arrive.
 - Run the server on the SDG-8716v and the client on the SDG-9000.
 - Run the test from the SDG-8716v to another satellite.
+
+## The AQR113C resume and suspend still wait for the busy bit after no write
+
+**Status:** Known, not addressed. Found on 2026-11-11 during the work on
+SDG-13310, on an SDG-8733v with image 27.2.0.101, kernel 6.18.60.
+
+### Symptom
+
+None seen. After the SDG-13310 patch (990-15-10), each `lan1` up on an
+SDG-8733v still runs two busy waits from the resume calls. ftrace counted
+2 in each of 300 `lan1` cycles. No wait timed out in the soak of SDG-13310.
+
+### Root cause
+
+From `drivers/net/phy/aquantia/aquantia_main.c` and
+`drivers/net/phy/phy_device.c`:
+
+- `aqr_gen1_resume()` clears `MDIO_CTRL1_LPOWER` with `phy_clear_bits_mmd()`,
+  then calls `aqr_gen1_wait_processor_intensive_op()`.
+  `aqr_gen1_suspend()` does the same with a set of the bit.
+- `phy_clear_bits_mmd()` writes nothing when the bit is already clear, but
+  the wait runs in both cases. This is the pattern that SDG-13310 removed
+  from `aqr_gen4_config_init()`.
+- At a port open, `phy_attach_direct()` calls `phy_resume()`, and
+  `phy_start()` calls `__phy_resume()` again. The second call finds
+  `LPOWER` clear, so its wait follows no write.
+- Neither caller reads the result. A timeout logs "timeout:
+  processor-intensive MDIO operation" and leaves `phydev->suspended` set; the
+  port opens.
+
+### Why it is left alone
+
+A timeout in these waits does not fail the attach (from the source above).
+The field failure of SDG-13310 came from the wait in
+`aqr_gen4_config_init()`, whose result does fail the attach.
+
+### Direction
+
+Use `phy_modify_mmd_changed()` in `aqr_gen1_resume()` and
+`aqr_gen1_suspend()`, and wait only when it returns 1, as patch 990-15-10
+does. Mainline has the same code, so the change can go to netdev together
+with 990-15-10.
+
+## An AQR113C lan1 drops once after its first link-up when an AQR113C partner boots
+
+**Status:** Known, not investigated. Found on 2026-11-09 during the work on
+SDG-13310, on an SDG-8733v and an SDG-8734v with image 27.2.0.101,
+kernel 6.18.60. Seen again on 2026-11-12 with the SDG-13310 patch.
+
+### Symptom
+
+`lan1` of an SDG-8733v was cabled to `lan1` of an SDG-8734v, and both units
+rebooted, the SDG-8734v 4 s after the SDG-8733v. In 18 of 20 cycles on
+2026-11-12, `lan1` of the SDG-8733v went down once, 1.0 to 10.3 s after its
+first link-up, and came up at 10 Gb/s again 5.3 s later:
+
+```
+lan1: Link is Up - 10Gbps/Full - flow control off
+lan1: Link is Down
+lan1: Link is Up - 10Gbps/Full - flow control rx/tx
+```
+
+On 2026-11-09, without the patch, the unit that stayed up saw the same
+sequence each time its partner rebooted. With a 10G Linux host as the
+partner, `lan1` came up once in each of 60 reboots, with no drop.
+
+### Root cause
+
+Not known. The first link-up reports no pause, and the second reports
+pause in both directions, so a second autonegotiation runs after the first
+link. Nobody checked which side starts it.
+
+### Why it is left alone
+
+The port is down for about 5 s, only at a boot of one of the two units, and
+then stays up. It does not fail the attach.
+
+### Direction
+
+Log the autonegotiation advertisement (7.10, 7.20) and the link partner
+ability (7.13, 7.21) of both PHYs at each link change in a paired reboot.
+Then compare them with the time of the `config_aneg` call of each side.
