@@ -1,0 +1,189 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Sun, 15 Nov 2026 10:47:50 -0800
+Subject: [PATCH] net: ethernet: mtk_eth_soc: destroy phylink instances on remove
+
+The driver never destroys the phylink of a MAC at remove or at a probe
+failure. After an unbind, an SFP bus and each PCS keep a pointer to
+that phylink, and the phylink keeps a pointer to a freed netdev.
+mtk_remove() also destroys the LynxI PCS before it unregisters the
+netdevs, and it stops the clocks before it cancels the reset work.
+
+At remove, stop the reset monitor, unregister the netdevs, cancel the
+reset work, then destroy each phylink, all before the clocks stop. The
+PCS and the netdevs are freed after that.
+
+A probe failure in or after mtk_add_mac() takes the same steps on each
+of its paths, a deferred MAC address included, and it frees each MAC
+added before the failure. It unregisters the netdevice notifiers
+before it frees the netdevs, and it removes the debugfs reset trigger
+before it cancels the reset work.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c |   71 ++++++++++++++-----
+ 1 file changed, 59 insertions(+), 12 deletions(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -5115,17 +5115,33 @@ static int mtk_free_dev(struct mtk_eth *
+ 	return 0;
+ }
+ 
+-static int mtk_unreg_dev(struct mtk_eth *eth)
++/* mtk_add_mac() registers the notifier of a MAC, so it is registered for
++ * each netdev that exists, with or without a registered netdev.
++ */
++static void mtk_notifiers_unregister(struct mtk_eth *eth)
+ {
++	struct mtk_mac *mac;
+ 	int i;
+ 
++	if (!MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA))
++		return;
++
+ 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+-		struct mtk_mac *mac;
+ 		if (!eth->netdev[i])
+ 			continue;
++
+ 		mac = netdev_priv(eth->netdev[i]);
+-		if (MTK_HAS_CAPS(eth->soc->caps, MTK_QDMA))
+-			unregister_netdevice_notifier(&mac->device_notifier);
++		unregister_netdevice_notifier(&mac->device_notifier);
++	}
++}
++
++static int mtk_unreg_dev(struct mtk_eth *eth)
++{
++	int i;
++
++	for (i = 0; i < MTK_MAX_DEVS; i++) {
++		if (!eth->netdev[i])
++			continue;
+ 
+ 		if (eth->netdev[i]->reg_state != NETREG_REGISTERED)
+ 			continue;
+@@ -5136,6 +5152,27 @@ static int mtk_unreg_dev(struct mtk_eth
+ 	return 0;
+ }
+ 
++/* phylink_destroy() takes RTNL for an SFP bus, and it uses its netdev and
++ * its PCS: call this after unregister, before either is freed, without RTNL.
++ */
++static void mtk_phylinks_destroy(struct mtk_eth *eth)
++{
++	struct mtk_mac *mac;
++	int i;
++
++	for (i = 0; i < MTK_MAX_DEVS; i++) {
++		if (!eth->netdev[i])
++			continue;
++
++		mac = netdev_priv(eth->netdev[i]);
++		if (!mac->phylink)
++			continue;
++
++		phylink_destroy(mac->phylink);
++		mac->phylink = NULL;
++	}
++}
++
+ static void mtk_sgmii_destroy(struct mtk_eth *eth)
+ {
+ 	int i;
+@@ -5147,10 +5184,7 @@ static void mtk_sgmii_destroy(struct mtk
+ static int mtk_cleanup(struct mtk_eth *eth)
+ {
+ 	mtk_sgmii_destroy(eth);
+-	mtk_unreg_dev(eth);
+ 	mtk_free_dev(eth);
+-	cancel_work_sync(&eth->pending_work);
+-	cancel_delayed_work_sync(&eth->reset.monitor_work);
+ 
+ 	return 0;
+ }
+@@ -6058,6 +6092,8 @@ no_pcs:
+ 
+ free_netdev:
+ 	free_netdev(eth->netdev[id]);
++	eth->netdev[id] = NULL;
++	eth->mac[id] = NULL;
+ 	return err;
+ }
+ 
+@@ -6352,7 +6388,7 @@ static int mtk_probe(struct platform_dev
+ 		err = mtk_add_mac(eth, mac_np);
+ 		if (err) {
+ 			of_node_put(mac_np);
+-			goto err_deinit_hw;
++			goto err_free_dev;
+ 		}
+ 	}
+ 
+@@ -6365,7 +6401,7 @@ static int mtk_probe(struct platform_dev
+ 
+ 		err = mtk_mac_assign_address(eth, i, true);
+ 		if (err)
+-			goto err_deinit_hw;
++			goto err_free_dev;
+ 	}
+ 
+ 	/* now actually assign MAC addresses to netdevs */
+@@ -6375,7 +6411,7 @@ static int mtk_probe(struct platform_dev
+ 
+ 		err = mtk_mac_assign_address(eth, i, false);
+ 		if (err)
+-			goto err_deinit_hw;
++			goto err_free_dev;
+ 	}
+ 
+ 	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SHARED_INT)) {
+@@ -6490,12 +6526,12 @@ err_unreg_netdev:
+ 	mtk_unreg_dev(eth);
+ err_deinit_ppe:
+ 	mtk_release_all_muxes(eth);
++	mtk_eth_dbg_exit(eth);
+ 	/* A netdev opened while probe was still registering can have queued
+ 	 * the frame-engine reset worker, which takes rtnl and drives the
+ 	 * hardware; cancel it before anything below is torn down.
+ 	 */
+ 	cancel_work_sync(&eth->pending_work);
+-	mtk_eth_dbg_exit(eth);
+ 	if (eth->dummy_dev) {
+ 		netif_napi_del(&eth->tx_napi);
+ 		netif_napi_del(&eth->rx_napi);
+@@ -6504,8 +6540,9 @@ err_deinit_ppe:
+ 	mtk_ppe_deinit(eth);
+ 	mtk_mdio_cleanup(eth);
+ err_free_dev:
++	mtk_notifiers_unregister(eth);
++	mtk_phylinks_destroy(eth);
+ 	mtk_free_dev(eth);
+-err_deinit_hw:
+ 	mtk_hw_deinit(eth);
+ err_wed_exit:
+ 	mtk_wed_exit();
+@@ -6521,6 +6558,7 @@ static void mtk_remove(struct platform_d
+ 	int i;
+ 
+ 	mtk_release_all_muxes(eth);
++	cancel_delayed_work_sync(&eth->reset.monitor_work);
+ 
+ 	mtk_eth_dbg_exit(eth);
+ 
+@@ -6532,6 +6570,15 @@ static void mtk_remove(struct platform_d
+ 	}
+ 	rtnl_unlock();
+ 
++	mtk_notifiers_unregister(eth);
++
++	/* The reset work takes RTNL and drives the hardware: cancel it after
++	 * the last netdev that can queue it is gone, and before the clocks stop.
++	 */
++	mtk_unreg_dev(eth);
++	cancel_work_sync(&eth->pending_work);
++	mtk_phylinks_destroy(eth);
++
+ 	mtk_wed_exit();
+ 	mtk_hw_deinit(eth);
+ 
