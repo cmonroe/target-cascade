@@ -22,22 +22,25 @@ the GPIO to control this mux, which will switch to the SFP framework
 when the SFP module is inserted and will switch to the PHY framework
 when the SFP module is removed.
 
-Additional fixes:
-- Parse the phylink PCS list ("pcs-handle") from the GMAC DT node
-  saved at probe (mac->pcs_of_node). mtk_mux_create_phylink() repoints
-  mac->of_node at the active channel node, which carries no
-  pcs-handle, so every phylink_create() after the first channel switch
-  failed with -ENODEV.
-- Skip mtk_stop() in mtk_mux_switch_channel() when a previously failed
-  switch already destroyed the phylink instance; the retry otherwise
-  crashed in phylink_stop(NULL) (observed as a panic on every SFP
-  removal).
+Each channel has its own phylink instance, and only one exists at a
+time, because both channels use the same PCS. A switch stops the MAC,
+destroys the phylink and creates the one of the new channel. phylink
+takes RTNL to delete and to add its SFP bus upstream, so the mux
+cannot hold RTNL across that step. A flag in the MAC, written under
+RTNL, marks it instead: open and stop return at once, and link, pause,
+EEE and MII requests return -EBUSY. A failed switch keeps the flag set,
+and the poll repeats the switch.
+
+The phylink PCS list ("pcs-handle") comes from the GMAC DT node saved
+at probe, because a channel node has none.
 
 Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
+Co-developed-by: Chad Monroe <chad@monroe.io>
+Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 226 +++++++++++++++++++-
- drivers/net/ethernet/mediatek/mtk_eth_soc.h |  23 ++
- 2 files changed, 248 insertions(+), 1 deletion(-)
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 342 +++++++++++++++++++-
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h |  31 ++
+ 2 files changed, 370 insertions(+), 3 deletions(-)
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
@@ -49,7 +52,119 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  #include <linux/jhash.h>
  #include <linux/bitfield.h>
  #include <net/dsa.h>
-@@ -5250,7 +5251,10 @@ static int mtk_fill_available_pcs(struct
+@@ -3921,6 +3922,10 @@ static int mtk_open(struct net_device *d
+ 	struct mtk_mac *target_mac;
+ 	int i, err, ppe_num, mtu;
+ 
++	/* The ethernet-mux opens the MAC when its channel switch completes */
++	if (mac->mux_switching)
++		return 0;
++
+ 	ppe_num = eth->soc->ppe_num;
+ 
+ 	err = phylink_of_phy_connect(mac->phylink, mac->of_node, 0);
+@@ -4044,6 +4049,10 @@ static int mtk_stop(struct net_device *d
+ 	struct mtk_eth *eth = mac->hw;
+ 	int i;
+ 
++	/* The ethernet-mux stopped the MAC for its channel switch */
++	if (mac->mux_switching)
++		return 0;
++
+ 	phylink_stop(mac->phylink);
+ 
+ 	netif_tx_disable(dev);
+@@ -4716,7 +4725,8 @@ static void mtk_uninit(struct net_device
+ 	struct mtk_mac *mac = netdev_priv(dev);
+ 	struct mtk_eth *eth = mac->hw;
+ 
+-	phylink_disconnect_phy(mac->phylink);
++	if (mac->phylink)
++		phylink_disconnect_phy(mac->phylink);
+ 	mtk_tx_irq_disable(eth, ~0);
+ 	mtk_rx_irq_disable(eth, ~0);
+ }
+@@ -4748,6 +4758,9 @@ static int mtk_do_ioctl(struct net_devic
+ {
+ 	struct mtk_mac *mac = netdev_priv(dev);
+ 
++	if (mac->mux_switching)
++		return -EBUSY;
++
+ 	switch (cmd) {
+ 	case SIOCGMIIPHY:
+ 	case SIOCGMIIREG:
+@@ -4925,6 +4938,9 @@ static int mtk_get_link_ksettings(struct
+ 	if (unlikely(test_bit(MTK_RESETTING, &mac->hw->state)))
+ 		return -EBUSY;
+ 
++	if (mac->mux_switching)
++		return -EBUSY;
++
+ 	return phylink_ethtool_ksettings_get(mac->phylink, cmd);
+ }
+ 
+@@ -4936,6 +4952,9 @@ static int mtk_set_link_ksettings(struct
+ 	if (unlikely(test_bit(MTK_RESETTING, &mac->hw->state)))
+ 		return -EBUSY;
+ 
++	if (mac->mux_switching)
++		return -EBUSY;
++
+ 	return phylink_ethtool_ksettings_set(mac->phylink, cmd);
+ }
+ 
+@@ -4970,6 +4989,9 @@ static int mtk_nway_reset(struct net_dev
+ 	if (unlikely(test_bit(MTK_RESETTING, &mac->hw->state)))
+ 		return -EBUSY;
+ 
++	if (mac->mux_switching)
++		return -EBUSY;
++
+ 	if (!mac->phylink)
+ 		return -ENOTSUPP;
+ 
+@@ -5121,6 +5143,9 @@ static void mtk_get_pauseparam(struct ne
+ {
+ 	struct mtk_mac *mac = netdev_priv(dev);
+ 
++	if (mac->mux_switching)
++		return;
++
+ 	phylink_ethtool_get_pauseparam(mac->phylink, pause);
+ }
+ 
+@@ -5128,6 +5153,9 @@ static int mtk_set_pauseparam(struct net
+ {
+ 	struct mtk_mac *mac = netdev_priv(dev);
+ 
++	if (mac->mux_switching)
++		return -EBUSY;
++
+ 	return phylink_ethtool_set_pauseparam(mac->phylink, pause);
+ }
+ 
+@@ -5135,6 +5163,9 @@ static int mtk_get_eee(struct net_device
+ {
+ 	struct mtk_mac *mac = netdev_priv(dev);
+ 
++	if (mac->mux_switching)
++		return -EBUSY;
++
+ 	return phylink_ethtool_get_eee(mac->phylink, eee);
+ }
+ 
+@@ -5142,6 +5173,9 @@ static int mtk_set_eee(struct net_device
+ {
+ 	struct mtk_mac *mac = netdev_priv(dev);
+ 
++	if (mac->mux_switching)
++		return -EBUSY;
++
+ 	return phylink_ethtool_set_eee(mac->phylink, eee);
+ }
+ 
+@@ -5250,7 +5284,10 @@ static int mtk_fill_available_pcs(struct
  	unsigned int sid;
  
  	if (mtk_is_netsys_v3_or_greater(eth)) {
@@ -61,81 +176,102 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  						available_pcs,
  						num_possible_pcs);
  	} else {
-@@ -5265,6 +5269,241 @@ static int mtk_fill_available_pcs(struct
+@@ -5265,6 +5302,280 @@ static int mtk_fill_available_pcs(struct
  	return 0;
  }
  
-+static int mtk_mux_create_phylink(struct mtk_mux *mux, unsigned int channel)
++static bool mtk_mux_mac_stop(struct mtk_mac *mac, struct phylink **pl)
++{
++	struct net_device *dev = mac->hw->netdev[mac->id];
++	bool switching;
++
++	rtnl_lock();
++	if (!mac->mux_switching && netif_running(dev)) {
++		mtk_stop(dev);
++		mac->mux_switching = true;
++	}
++
++	switching = mac->mux_switching;
++	if (switching) {
++		*pl = mac->phylink;
++		mac->phylink = NULL;
++	}
++	rtnl_unlock();
++
++	return switching;
++}
++
++static int mtk_mux_mac_start(struct mtk_mux *mux, unsigned int channel,
++			     struct phylink *pl)
 +{
 +	struct mtk_mac *mac = mux->mac;
++	struct net_device *dev = mac->hw->netdev[mac->id];
++	int err = 0;
++
++	rtnl_lock();
++	mac->phylink = pl;
++	mac->of_node = mux->channels[channel].of_node;
++	mac->mux_switching = false;
++
++	if (netif_running(dev))
++		err = mtk_open(dev);
++	if (err) {
++		mac->mux_switching = true;
++		goto unlock;
++	}
++
++	gpiod_set_value_cansleep(mux->chan_sel_gpio, channel);
++	mux->active_channel = channel;
++
++unlock:
++	rtnl_unlock();
++
++	return err;
++}
++
++static int mtk_mux_switch_channel(struct mtk_mux *mux, unsigned int new_channel)
++{
++	struct mtk_mux_channel *chan = &mux->channels[new_channel];
++	struct mtk_mac *mac = mux->mac;
 +	struct mtk_eth *eth = mac->hw;
-+	struct mtk_mux_channel *chan = &mux->channels[channel];
-+	struct phylink *pl;
++	struct phylink *pl = NULL;
++	int err;
++
++	if (!mtk_mux_mac_stop(mac, &pl))
++		return 0;
++
++	/* phylink takes RTNL to delete and to add its SFP bus upstream, so
++	 * the old instance goes and the new one comes without RTNL held.
++	 */
++	if (pl)
++		phylink_destroy(pl);
 +
 +	pl = phylink_create(&mac->phylink_config,
 +			    of_fwnode_handle(chan->of_node),
 +			    chan->phy_mode, &mtk_phylink_ops);
 +	if (IS_ERR(pl)) {
-+		dev_err(eth->dev, "Ethernet mux: channel %u: create phylink failed\n", channel);
++		dev_err(eth->dev, "Ethernet mux: channel %u: create phylink failed\n",
++			new_channel);
 +		return PTR_ERR(pl);
 +	}
 +
-+	mac->phylink = pl;
-+	mac->of_node = mux->channels[channel].of_node;
-+	dev_info(eth->dev, "Ethernet mux: created phylink for channel %u\n", channel);
-+	return 0;
-+}
-+
-+static void mtk_mux_destroy_phylink(struct mtk_mac *mac)
-+{
-+	if (mac->phylink) {
-+		phylink_destroy(mac->phylink);
-+		mac->phylink = NULL;
-+	}
-+}
-+
-+static void mtk_mux_switch_channel(struct mtk_mux *mux, unsigned int new_channel)
-+{
-+	struct mtk_mac *mac = mux->mac;
-+	struct mtk_eth *eth = mac->hw;
-+	struct net_device *dev = eth->netdev[mac->id];
-+	int err;
-+
-+	rtnl_lock();
-+	/* A previously failed switch leaves mac->phylink NULL and the
-+	 * device already stopped; calling mtk_stop() again would crash in
-+	 * phylink_stop().
-+	 */
-+	if (mac->phylink)
-+		mtk_stop(dev);
-+	rtnl_unlock();
-+
-+	while (test_and_set_bit_lock(MTK_RESETTING, &eth->state))
-+		cpu_relax();
-+
-+	mtk_mux_destroy_phylink(mac);
-+
-+	err = mtk_mux_create_phylink(mux, new_channel);
++	err = mtk_mux_mac_start(mux, new_channel, pl);
 +	if (err) {
-+		clear_bit_unlock(MTK_RESETTING, &eth->state);
-+		return;
++		dev_err(eth->dev, "Ethernet mux: channel %u: open failed: %d\n",
++			new_channel, err);
++		return err;
 +	}
 +
-+	clear_bit_unlock(MTK_RESETTING, &eth->state);
-+	dev_info(eth->dev, "Ethernet mux: switched to channel %d\n", new_channel);
++	dev_info(eth->dev, "Ethernet mux: switched to channel %u\n", new_channel);
 +
-+	rtnl_lock();
-+	mtk_open(dev);
-+	rtnl_unlock();
-+
-+	gpiod_set_value_cansleep(mux->chan_sel_gpio, new_channel);
-+	mux->active_channel = new_channel;
++	return 0;
 +}
 +
 +static void mux_poll(struct work_struct *work)
 +{
 +	struct mtk_mux *mux = container_of(work, struct mtk_mux, poll.work);
 +	struct net_device *dev = mux->mac->hw->netdev[mux->mac->id];
++	unsigned int delay_ms = 100;
 +	unsigned int new_channel;
 +	int sfp_connected;
 +
@@ -153,13 +289,15 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 +	sfp_connected = !gpiod_get_raw_value_cansleep(mux->mod_def0_gpio);
 +	new_channel = sfp_connected ? mux->sfp_connected_channel : !mux->sfp_connected_channel;
 +
-+	if (mux->active_channel == new_channel || !netif_running(dev))
++	if (!mux->mac->mux_switching &&
++	    (mux->active_channel == new_channel || !netif_running(dev)))
 +		goto reschedule;
 +
-+	mtk_mux_switch_channel(mux, new_channel);
++	if (mtk_mux_switch_channel(mux, new_channel))
++		delay_ms = 1000;
 +
 +reschedule:
-+	mod_delayed_work(system_wq, &mux->poll, msecs_to_jiffies(100));
++	mod_delayed_work(system_wq, &mux->poll, msecs_to_jiffies(delay_ms));
 +}
 +
 +static int mtk_add_mux_channel(struct mtk_mux *mux, struct device_node *np)
@@ -205,9 +343,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 +
 +	cancel_delayed_work_sync(&mux->poll);
 +
-+	if (!IS_ERR_OR_NULL(mux->mod_def0_gpio))
-+		gpiod_put(mux->mod_def0_gpio);
-+
++	/* mod-def0 stays requested, see mtk_add_mux() */
 +	if (!IS_ERR_OR_NULL(mux->chan_sel_gpio))
 +		gpiod_put(mux->chan_sel_gpio);
 +
@@ -242,12 +378,20 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 +		return -EINVAL;
 +	}
 +
-+	mux = kmalloc(sizeof(struct mtk_mux), GFP_KERNEL);
++	if (!eth->mac[id]) {
++		dev_err(eth->dev, "Ethernet mux: mac %u is absent\n", id);
++		return -ENODEV;
++	}
++
++	mux = kzalloc(sizeof(*mux), GFP_KERNEL);
 +	if (unlikely(!mux)) {
 +		dev_err(eth->dev, "Ethernet mux: failed to create mux structure\n");
 +		return -ENOMEM;
 +	}
 +
++	/* mod-def0 is shared with sfp.c, and gpiolib keeps no count of the
++	 * users of a nonexclusive line: a gpiod_put() frees it for both.
++	 */
 +	mux->mod_def0_gpio = fwnode_gpiod_get_index(of_fwnode_handle(np),
 +				"mod-def0", 0, GPIOD_IN |
 +				GPIOD_FLAGS_BIT_NONEXCLUSIVE, "?");
@@ -264,11 +408,17 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 +	if (IS_ERR(mux->chan_sel_gpio)) {
 +		dev_err(eth->dev, "Ethernet mux: failed to requset gpio for chan-sel\n");
 +		err = PTR_ERR(mux->chan_sel_gpio);
-+		goto err_put_mod_def0;
++		goto err_free_mux;
 +	}
 +
 +	of_property_read_u32(np, "sfp-connected-channel",
 +				&mux->sfp_connected_channel);
++	if (mux->sfp_connected_channel >= MTK_MUX_CHANNELS_MAX) {
++		dev_err(eth->dev, "Ethernet mux: %u is not a valid sfp-connected-channel\n",
++			mux->sfp_connected_channel);
++		err = -EINVAL;
++		goto err_put_chan_sel;
++	}
 +
 +	eth->mux[id] = mux;
 +	mux->mac = eth->mac[id];
@@ -285,6 +435,12 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 +		}
 +	}
 +
++	if (!mux->channels[0].of_node || !mux->channels[1].of_node) {
++		dev_err(eth->dev, "Ethernet mux: a channel node is absent\n");
++		err = -EINVAL;
++		goto err_put_chan_sel;
++	}
++
 +	INIT_DELAYED_WORK(&mux->poll, mux_poll);
 +	mod_delayed_work(system_wq, &mux->poll, msecs_to_jiffies(3000));
 +
@@ -292,8 +448,6 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 +
 +err_put_chan_sel:
 +	gpiod_put(mux->chan_sel_gpio);
-+err_put_mod_def0:
-+	gpiod_put(mux->mod_def0_gpio);
 +err_free_mux:
 +	kfree(mux);
 +	eth->mux[id] = NULL;
@@ -303,7 +457,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  static int mtk_add_mac(struct mtk_eth *eth, struct device_node *np)
  {
  	const struct phylink_mac_ops *mac_ops = &mtk_phylink_ops;
-@@ -5305,6 +5544,7 @@ static int mtk_add_mac(struct mtk_eth *e
+@@ -5305,6 +5616,7 @@ static int mtk_add_mac(struct mtk_eth *e
  	mac->id = id;
  	mac->hw = eth;
  	mac->of_node = np;
@@ -311,7 +465,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  
  	/*
  	 * Initialize the DSA user-port queue map to an identity mapping
-@@ -5620,7 +5860,7 @@ static int mtk_setup_legacy_sram(struct
+@@ -5620,7 +5932,7 @@ static int mtk_setup_legacy_sram(struct
  static int mtk_probe(struct platform_device *pdev)
  {
  	struct resource *res = NULL;
@@ -320,7 +474,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	struct mtk_eth *eth;
  	int err, i;
  
-@@ -5847,6 +6087,26 @@ static int mtk_probe(struct platform_dev
+@@ -5847,6 +6159,26 @@ static int mtk_probe(struct platform_dev
  			goto err_free_dev;
  	}
  
@@ -339,30 +493,34 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 +			err = mtk_add_mux(eth, child);
 +			if (err)
 +				dev_err(&pdev->dev, "failed to add mux\n");
++		}
 +
-+			of_node_put(mux_np);
-+		};
++		of_node_put(mux_np);
 +	}
 +
  	if (eth->soc->offload_version) {
  		u8 ppe_num = eth->soc->ppe_num;
  
-@@ -5920,6 +6180,7 @@ err_deinit_ppe:
- 		free_netdev(eth->dummy_dev);
- 	}
- 	mtk_ppe_deinit(eth);
-+	mtk_release_all_muxes(eth);
- 	mtk_mdio_cleanup(eth);
- err_free_dev:
- 	mtk_free_dev(eth);
-@@ -5956,6 +6217,7 @@ static void mtk_remove(struct platform_d
- 	mtk_cleanup(eth);
- 	free_netdev(eth->dummy_dev);
- 	mtk_mdio_cleanup(eth);
-+	mtk_release_all_muxes(eth);
- }
+@@ -5907,8 +6239,10 @@ static int mtk_probe(struct platform_dev
+ 	return 0;
  
- #define DESC_SIZE(struct_name)				\
+ err_unreg_netdev:
++	mtk_release_all_muxes(eth);
+ 	mtk_unreg_dev(eth);
+ err_deinit_ppe:
++	mtk_release_all_muxes(eth);
+ 	/* A netdev opened while probe was still registering can have queued
+ 	 * the frame-engine reset worker, which takes rtnl and drives the
+ 	 * hardware; cancel it before anything below is torn down.
+@@ -5939,6 +6273,8 @@ static void mtk_remove(struct platform_d
+ 	struct mtk_mac *mac;
+ 	int i;
+ 
++	mtk_release_all_muxes(eth);
++
+ 	/* stop all devices to make sure that dma is properly shut down */
+ 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+ 		if (!eth->netdev[i])
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 @@ -728,6 +728,7 @@ struct mtk_tx_dma_v2 {
@@ -381,25 +539,28 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	int				irq[MTK_FE_IRQ_NUM];
  	u32				msg_enable;
  	unsigned long			sysclk;
-@@ -1449,6 +1451,9 @@ struct mtk_eth {
+@@ -1449,6 +1451,11 @@ struct mtk_eth {
   * @id:			The number of the MAC
   * @interface:		Interface mode kept for detecting change in hw settings
   * @of_node:		Our devicetree node
 + * @pcs_of_node:	Devicetree node carrying our pcs-handle; stays on the
 + *			GMAC node while the ethernet-mux repoints of_node at
 + *			the active channel node
++ * @mux_switching:	The ethernet-mux stopped this MAC to replace phylink,
++ *			which is NULL or not started; protected by RTNL
   * @hw:			Backpointer to our main datastruture
   * @hw_stats:		Packet statistics counter
   */
-@@ -1458,6 +1463,7 @@ struct mtk_mac {
+@@ -1458,6 +1465,8 @@ struct mtk_mac {
  	u8				ppe_idx;
  	int				speed;
  	struct device_node		*of_node;
 +	struct device_node		*pcs_of_node;
++	bool				mux_switching;
  	struct phylink			*phylink;
  	struct phylink_config		phylink_config;
  	struct phylink_pcs		*current_pcs;
-@@ -1472,6 +1478,28 @@ struct mtk_mac {
+@@ -1472,6 +1481,28 @@ struct mtk_mac {
  	u8				dsa_port_rank[MTK_DSA_USER_PORT_MAX];
  };
  
