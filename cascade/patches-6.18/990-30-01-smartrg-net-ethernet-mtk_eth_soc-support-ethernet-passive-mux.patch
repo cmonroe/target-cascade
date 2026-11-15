@@ -31,6 +31,11 @@ RTNL, marks it instead: open and stop return at once, and link, pause,
 EEE and MII requests return -EBUSY. A failed switch keeps the flag set,
 and the poll repeats the switch.
 
+The mux follows the SFP while the netdev is down too, so a port that
+cannot open on one channel still reaches the other. Such a switch
+replaces the phylink and sets the GPIO; the next open uses the new
+channel.
+
 The phylink PCS list ("pcs-handle") comes from the GMAC DT node saved
 at probe, because a channel node has none.
 
@@ -38,9 +43,9 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 Co-developed-by: Chad Monroe <chad@monroe.io>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 342 +++++++++++++++++++-
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 337 +++++++++++++++++++-
  drivers/net/ethernet/mediatek/mtk_eth_soc.h |  31 ++
- 2 files changed, 370 insertions(+), 3 deletions(-)
+ 2 files changed, 365 insertions(+), 3 deletions(-)
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
@@ -67,7 +72,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct mtk_eth *eth = mac->hw;
  	int i;
  
-+	/* The ethernet-mux stopped the MAC for its channel switch */
++	/* The MAC is stopped during a channel switch of the ethernet-mux */
 +	if (mac->mux_switching)
 +		return 0;
 +
@@ -176,29 +181,27 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  						available_pcs,
  						num_possible_pcs);
  	} else {
-@@ -5265,6 +5302,280 @@ static int mtk_fill_available_pcs(struct
+@@ -5265,6 +5302,275 @@ static int mtk_fill_available_pcs(struct
  	return 0;
  }
  
-+static bool mtk_mux_mac_stop(struct mtk_mac *mac, struct phylink **pl)
++static struct phylink *mtk_mux_mac_stop(struct mtk_mac *mac)
 +{
 +	struct net_device *dev = mac->hw->netdev[mac->id];
-+	bool switching;
++	struct phylink *pl;
 +
 +	rtnl_lock();
-+	if (!mac->mux_switching && netif_running(dev)) {
-+		mtk_stop(dev);
++	if (!mac->mux_switching) {
++		if (netif_running(dev))
++			mtk_stop(dev);
 +		mac->mux_switching = true;
 +	}
 +
-+	switching = mac->mux_switching;
-+	if (switching) {
-+		*pl = mac->phylink;
-+		mac->phylink = NULL;
-+	}
++	pl = mac->phylink;
++	mac->phylink = NULL;
 +	rtnl_unlock();
 +
-+	return switching;
++	return pl;
 +}
 +
 +static int mtk_mux_mac_start(struct mtk_mux *mux, unsigned int channel,
@@ -234,11 +237,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	struct mtk_mux_channel *chan = &mux->channels[new_channel];
 +	struct mtk_mac *mac = mux->mac;
 +	struct mtk_eth *eth = mac->hw;
-+	struct phylink *pl = NULL;
++	struct phylink *pl;
 +	int err;
 +
-+	if (!mtk_mux_mac_stop(mac, &pl))
-+		return 0;
++	pl = mtk_mux_mac_stop(mac);
 +
 +	/* phylink takes RTNL to delete and to add its SFP bus upstream, so
 +	 * the old instance goes and the new one comes without RTNL held.
@@ -270,7 +272,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +static void mux_poll(struct work_struct *work)
 +{
 +	struct mtk_mux *mux = container_of(work, struct mtk_mux, poll.work);
-+	struct net_device *dev = mux->mac->hw->netdev[mux->mac->id];
 +	unsigned int delay_ms = 100;
 +	unsigned int new_channel;
 +	int sfp_connected;
@@ -289,8 +290,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	sfp_connected = !gpiod_get_raw_value_cansleep(mux->mod_def0_gpio);
 +	new_channel = sfp_connected ? mux->sfp_connected_channel : !mux->sfp_connected_channel;
 +
-+	if (!mux->mac->mux_switching &&
-+	    (mux->active_channel == new_channel || !netif_running(dev)))
++	if (!mux->mac->mux_switching && mux->active_channel == new_channel)
 +		goto reschedule;
 +
 +	if (mtk_mux_switch_channel(mux, new_channel))
@@ -457,7 +457,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int mtk_add_mac(struct mtk_eth *eth, struct device_node *np)
  {
  	const struct phylink_mac_ops *mac_ops = &mtk_phylink_ops;
-@@ -5305,6 +5616,7 @@ static int mtk_add_mac(struct mtk_eth *e
+@@ -5305,6 +5611,7 @@ static int mtk_add_mac(struct mtk_eth *e
  	mac->id = id;
  	mac->hw = eth;
  	mac->of_node = np;
@@ -465,7 +465,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/*
  	 * Initialize the DSA user-port queue map to an identity mapping
-@@ -5620,7 +5932,7 @@ static int mtk_setup_legacy_sram(struct
+@@ -5620,7 +5927,7 @@ static int mtk_setup_legacy_sram(struct
  static int mtk_probe(struct platform_device *pdev)
  {
  	struct resource *res = NULL;
@@ -474,7 +474,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct mtk_eth *eth;
  	int err, i;
  
-@@ -5847,6 +6159,26 @@ static int mtk_probe(struct platform_dev
+@@ -5847,6 +6154,26 @@ static int mtk_probe(struct platform_dev
  			goto err_free_dev;
  	}
  
@@ -501,7 +501,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (eth->soc->offload_version) {
  		u8 ppe_num = eth->soc->ppe_num;
  
-@@ -5907,8 +6239,10 @@ static int mtk_probe(struct platform_dev
+@@ -5907,8 +6234,10 @@ static int mtk_probe(struct platform_dev
  	return 0;
  
  err_unreg_netdev:
@@ -512,7 +512,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* A netdev opened while probe was still registering can have queued
  	 * the frame-engine reset worker, which takes rtnl and drives the
  	 * hardware; cancel it before anything below is torn down.
-@@ -5939,6 +6273,8 @@ static void mtk_remove(struct platform_d
+@@ -5939,6 +6268,8 @@ static void mtk_remove(struct platform_d
  	struct mtk_mac *mac;
  	int i;
  
@@ -546,8 +546,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 + * @pcs_of_node:	Devicetree node carrying our pcs-handle; stays on the
 + *			GMAC node while the ethernet-mux repoints of_node at
 + *			the active channel node
-+ * @mux_switching:	The ethernet-mux stopped this MAC to replace phylink,
-+ *			which is NULL or not started; protected by RTNL
++ * @mux_switching:	The ethernet-mux replaces phylink, which is NULL or
++ *			not started, and this MAC is stopped; protected by RTNL
   * @hw:			Backpointer to our main datastruture
   * @hw_stats:		Packet statistics counter
   */

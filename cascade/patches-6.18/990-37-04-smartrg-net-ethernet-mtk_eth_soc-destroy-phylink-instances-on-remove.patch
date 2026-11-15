@@ -102,7 +102,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return 0;
  }
-@@ -6058,6 +6092,8 @@ no_pcs:
+@@ -6053,6 +6087,8 @@ no_pcs:
  
  free_netdev:
  	free_netdev(eth->netdev[id]);
@@ -111,7 +111,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return err;
  }
  
-@@ -6352,7 +6388,7 @@ static int mtk_probe(struct platform_dev
+@@ -6347,7 +6383,7 @@ static int mtk_probe(struct platform_dev
  		err = mtk_add_mac(eth, mac_np);
  		if (err) {
  			of_node_put(mac_np);
@@ -120,7 +120,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		}
  	}
  
-@@ -6365,7 +6401,7 @@ static int mtk_probe(struct platform_dev
+@@ -6360,7 +6396,7 @@ static int mtk_probe(struct platform_dev
  
  		err = mtk_mac_assign_address(eth, i, true);
  		if (err)
@@ -129,7 +129,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	/* now actually assign MAC addresses to netdevs */
-@@ -6375,7 +6411,7 @@ static int mtk_probe(struct platform_dev
+@@ -6370,7 +6406,7 @@ static int mtk_probe(struct platform_dev
  
  		err = mtk_mac_assign_address(eth, i, false);
  		if (err)
@@ -138,7 +138,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	if (MTK_HAS_CAPS(eth->soc->caps, MTK_SHARED_INT)) {
-@@ -6490,12 +6526,12 @@ err_unreg_netdev:
+@@ -6485,12 +6521,12 @@ err_unreg_netdev:
  	mtk_unreg_dev(eth);
  err_deinit_ppe:
  	mtk_release_all_muxes(eth);
@@ -152,7 +152,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (eth->dummy_dev) {
  		netif_napi_del(&eth->tx_napi);
  		netif_napi_del(&eth->rx_napi);
-@@ -6504,8 +6540,9 @@ err_deinit_ppe:
+@@ -6499,8 +6535,9 @@ err_deinit_ppe:
  	mtk_ppe_deinit(eth);
  	mtk_mdio_cleanup(eth);
  err_free_dev:
@@ -163,7 +163,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mtk_hw_deinit(eth);
  err_wed_exit:
  	mtk_wed_exit();
-@@ -6521,6 +6558,7 @@ static void mtk_remove(struct platform_d
+@@ -6516,6 +6553,7 @@ static void mtk_remove(struct platform_d
  	int i;
  
  	mtk_release_all_muxes(eth);
@@ -171,7 +171,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mtk_eth_dbg_exit(eth);
  
-@@ -6532,6 +6570,15 @@ static void mtk_remove(struct platform_d
+@@ -6527,6 +6565,15 @@ static void mtk_remove(struct platform_d
  	}
  	rtnl_unlock();
  
