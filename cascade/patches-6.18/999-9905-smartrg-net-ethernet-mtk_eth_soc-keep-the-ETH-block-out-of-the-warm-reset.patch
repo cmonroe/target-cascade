@@ -1,0 +1,36 @@
+From: Piotr Kubik <piotr.kubik@adtran.com>
+Date: Mon, 16 Nov 2026 18:59:27 +0100
+Subject: [PATCH] net: ethernet: mtk_eth_soc: keep the ETH block out of the warm reset
+
+On NETSYS v3 the warm reset can stop the SoC at the ETHSYS_RSTCTRL
+write that releases the frame engine, the Ethernet block, the PPEs
+and the WDMA blocks together. The watchdog then reboots the unit.
+The stop needs the Ethernet block in that write: with the PPEs or
+the WDMA blocks left out of it, the SoC still stops.
+
+Leave RSTCTRL_ETH out of the warm reset on NETSYS v3. The reset work
+stops and opens each netdev around the reset, so phylink takes each
+link down and up, and the MAC setup is written again. Older NETSYS
+versions keep the full reset, because no test showed the stop on
+them.
+
+Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
+---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c |    6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -4790,7 +4790,11 @@ static void mtk_hw_warm_reset(struct mtk
+ 	}
+ 
+ 	if (mtk_is_netsys_v3_or_greater(eth)) {
+-		rst_mask = RSTCTRL_ETH | RSTCTRL_PPE0_V3;
++		/* A release of the Ethernet block together with the frame
++		 * engine can stop the SoC. mtk_pending_work() stops and opens
++		 * each netdev around the reset, so the MAC setup comes back.
++		 */
++		rst_mask = RSTCTRL_PPE0_V3;
+ 		if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE1))
+ 			rst_mask |= RSTCTRL_PPE1_V3;
+ 		if (MTK_HAS_CAPS(eth->soc->caps, MTK_RSTCTRL_PPE2))
