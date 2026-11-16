@@ -412,3 +412,59 @@ then stays up. It does not fail the attach.
 Log the autonegotiation advertisement (7.10, 7.20) and the link partner
 ability (7.13, 7.21) of both PHYs at each link change in a paired reboot.
 Then compare them with the time of the `config_aneg` call of each side.
+
+## After an unbind and a bind of mtk_soc_eth, wan of an SDG-8610 stays down
+
+**Status:** Known, not addressed. Found on 2026-11-16 during the retest of
+SDG-13436, on an SDG-8610 hw B2 with image 26.11.3.101 (smartrg-B26_11 with
+the three SDG-13436 commits), kernel 6.18.60, with an SFP module in the cage.
+
+### Symptom
+
+After `echo 15100000.ethernet > .../mtk_soc_eth/unbind` and a bind, `lan`
+comes back, but `wan` stays down. The first open of `wan` fails at once:
+
+```
+wan: validation of  with support 0000000,00000000,00000000,00006000 and advertisement 0000000,00000000,00000000,00000000 failed: -EINVAL
+wan: mtk_open: could not attach PHY: -22
+Ethernet mux: switched to channel 1
+```
+
+60 s later `wan` was still down, and netifd showed the interface with
+`up` false and `pending` false. `ifup wan` brought it back on the SFP
+channel. There was no oops in two runs.
+
+### Root cause
+
+- `phy_device_remove()` asserts the reset of the PEF7071 (`phy24`,
+  `reset-gpios` on GPIO 39) at the unbind.
+- At the next probe, `fwnode_mdiobus_register_phy()` reads the PHY ID with
+  `get_phy_device()`, because the compatible of `phy24` has no
+  `ethernet-phy-id` value. `phy_device_register()` deasserts the reset only
+  after that read. The ID reads 0x00000000, and `mdio-bus:18` gets no
+  driver.
+- netifd opens `wan` 9 to 35 ms after the registration of the netdev. The
+  first mux poll runs 3000 ms after `mtk_add_mux()`, so the open runs on
+  channel 0 and finds no usable PHY.
+- The poll then switches to channel 1. `mtk_mux_mac_start()` opens only a
+  running port, and netifd does not repeat a failed ifup.
+
+That GPIO 39 keeps its asserted level after the remove releases it is an
+inference; the ID of 0 is the evidence. Source: the kernel log of the two
+runs, `/sys/bus/mdio_bus/devices/mdio-bus:18`, and the 6.18.60 source of
+`drivers/net/mdio/fwnode_mdio.c` and `drivers/net/phy/phy_device.c`.
+
+### Why it is left alone
+
+Only an unbind of the driver reaches this state. At a boot, the PEF7071
+answers its ID read, and netifd opens `wan` about 50 s after the first mux
+poll, so the port opens once, on the channel that the poll selected.
+
+### Direction
+
+Give `phy24` the compatible `ethernet-phy-idd565.a401`. The kernel then
+creates the PHY device without the ID read, and `phy_device_register()`
+releases the reset before the driver probe.
+0xD565A401 is the ID of the PEF7071 v1.5 and v1.6 in `intel-xway.c`; the
+SDG-8610 under test binds to that entry at boot. Check the PHY revision of
+the shipped SDG-8610 units first, because v1.3 and v1.4 have other IDs.
