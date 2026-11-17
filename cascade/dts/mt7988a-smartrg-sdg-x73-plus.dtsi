@@ -176,6 +176,14 @@
 	status = "okay";
 };
 
+&mmc0 {
+	/*
+	 * Workaround: in HS200 mode, some units get response CRC errors on
+	 * the first command after bus idle.
+	 */
+	/delete-property/ mmc-hs200-1_8v;
+};
+
 &pio {
 	pcie0_1_pins: pcie0-pins-g1 {
 		mux {
