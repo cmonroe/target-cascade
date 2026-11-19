@@ -6,8 +6,10 @@ SmartOS enslaves VLAN devices to the VLAN-aware bridge for
 xconnect, because wan is not part of br0. DSA denies this, so the
 check is disabled.
 
-BR_HAIRPIN_MODE and BR_ISOLATED are not offered to the switch
-driver: mt7530 refuses them, and each refusal logs an error.
+BR_HAIRPIN_MODE is not offered to the switch driver: mt7530
+refuses it, and each refusal logs an error. BR_ISOLATED stays
+offered: a switch forwards between two of its ports without the
+CPU, so only the switch can keep two isolated ports apart.
 BR_MULTICAST_TO_UNICAST stays offered, so that a switch driver can
 refuse it. A switch that forwards a group in hardware sends it as
 multicast, and the per-host port groups of multicast_to_unicast
@@ -27,7 +29,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #define BR_PORT_FLAGS_HW_OFFLOAD (BR_LEARNING | BR_FLOOD | BR_PORT_MAB | \
  				  BR_MCAST_FLOOD | BR_BCAST_FLOOD | BR_PORT_LOCKED | \
 -				  BR_HAIRPIN_MODE | BR_ISOLATED | BR_MULTICAST_TO_UNICAST)
-+				  BR_MULTICAST_TO_UNICAST)
++				  BR_ISOLATED | BR_MULTICAST_TO_UNICAST)
  
  int br_switchdev_set_port_flag(struct net_bridge_port *p,
  			       unsigned long flags,

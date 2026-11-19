@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Koral Ilgun <koral.ilgun@adtran.com>
+Date: Thu, 19 Nov 2026 08:46:10 -0800
+Subject: [PATCH] net: dsa: pass the isolated flag to a port that joins a bridge
+
+A switch driver keeps the isolated state of a port when the port
+leaves the bridge, but the new bridge port starts without
+BR_ISOLATED. When the port joins a bridge again, the driver still
+removes it from the port map of each other isolated port, while the
+bridge shows the port as not isolated.
+
+Pass BR_ISOLATED with the other bridge port flags at the join, so
+that the driver takes the state of the new bridge port. The leave
+does not clear the flag: the port then has no bridge, and mt7530 and
+an8855 would add it to the port map of each standalone port.
+---
+ net/dsa/port.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+--- a/net/dsa/port.c
++++ b/net/dsa/port.c
+@@ -322,7 +322,8 @@ static int dsa_port_inherit_brport_flags
+ 					 struct netlink_ext_ack *extack)
+ {
+ 	const unsigned long mask = BR_LEARNING | BR_FLOOD | BR_MCAST_FLOOD |
+-				   BR_BCAST_FLOOD | BR_PORT_LOCKED;
++				   BR_BCAST_FLOOD | BR_PORT_LOCKED |
++				   BR_ISOLATED;
+ 	struct net_device *brport_dev = dsa_port_to_bridge_port(dp);
+ 	int flag, err;
+ 
