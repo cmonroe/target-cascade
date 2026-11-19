@@ -468,3 +468,39 @@ releases the reset before the driver probe.
 0xD565A401 is the ID of the PEF7071 v1.5 and v1.6 in `intel-xway.c`; the
 SDG-8610 under test binds to that entry at boot. Check the PHY revision of
 the shipped SDG-8610 units first, because v1.3 and v1.4 have other IDs.
+
+## an8855 isolates a port in one direction only
+
+**Status:** Known, not addressed. Found on 2026-11-19 by a code review
+during the work on SDG-4597, kernel 6.18.60. No SmartOS device tree uses
+the an8855.
+
+### Symptom
+
+Two isolated bridge ports of an an8855 switch cannot reach each other in
+one direction only. The port that got `BR_ISOLATED` last can still send to
+each port that was isolated before it, for example an ARP request or a UDP
+stream. A ping between the two ports fails, because the reply is blocked.
+
+### Root cause
+
+From `drivers/net/dsa/an8855.c`, in `an8855_update_port_member()`:
+
+- The loop adds each bridge member to `port_mask` before it checks
+  isolation. Only the port maps of the other ports drop the isolated
+  port.
+- The last write puts `port_mask` into the port map of the port itself,
+  so that map keeps every bridge member, isolated or not.
+
+`mt7530_update_port_member()` and `__mxl862xx_set_bridge_port()` skip an
+isolated pair in both directions, so they do not have the fault.
+
+### Why it is left alone
+
+No SmartOS product has an an8855. The driver is built only because the
+cascade kernel config enables it.
+
+### Direction
+
+Add a port to `port_mask` only when `!(isolated && other_isolated)`. Test
+it with a one-way stream, not with a ping.
