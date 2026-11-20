@@ -563,3 +563,93 @@ Check whether nf_flowtable sets up the flows again after a link change of the
 egress port. If it does not, flush or stamp again the flows of the queue in
 `mtk_device_event()` when the cap changes. Else correct the header of
 990-32-04.
+
+## A port out of the bridge offload gets no host entries on the CPU port
+
+**Status:** Known, a limit of the SDG-13552 change. Found on 2026-11-19 by
+a code review of patch 990-09-04, kernel 6.18.60. Not seen on a unit.
+
+### Symptom
+
+A switch has no entry of its own for a host behind a port that DSA took
+out of the bridge offload (`unoffload_isolated_ports`, for an isolated
+bridge port). From the code, not measured:
+
+- A host that the switch does not know is reached only by unknown-unicast
+  flooding. The flood goes to the CPU port and to each other port of the
+  VLAN that is in the port map of the sender and has flooding on.
+- If the CPU port is not a member of the VLAN of that port, the switch
+  drops the traffic to the host.
+- On a satellite with a second wired mesh link, the switch also copies
+  the downstream traffic of a wired guest host onto that link. The tests
+  of SDG-13552 do not have that layout.
+- A host that moves from another port of the switch to that port keeps
+  its learned entry on the old port until the entry ages out. Until then,
+  the switch sends the traffic to the host to the old port.
+- A host that moves from a foreign port keeps its host entry towards the
+  CPU; see the next entry.
+
+### Root cause
+
+- `__switchdev_handle_fdb_event_to_device()` and
+  `__switchdev_handle_port_obj_add()` call only the callback of the port
+  itself for a DSA user port.
+- `dsa_user_fdb_event()` returns 0 for a port without `dp->bridge`, and
+  `dsa_user_host_vlan_add()` returns -EOPNOTSUPP.
+- So the other ports of the switch add no host FDB entry and no host VLAN
+  for the hosts and the VLANs of that port.
+- The switch does not learn the host on the CPU port either: mt7530 sets
+  `SA_DIS` on each port, the CPU port included (`mt7530_setup()`,
+  `mt7531_setup_common()`), and mxl862xx sets `src_mac_learning_disable`
+  on the CPU side of each port (`mxl862xx_setup_virtual_bridge_port()`).
+
+### Why it is left alone
+
+In SmartOS the CPU port is a member of each LAN service VLAN, because the
+service interface sits on `br0.<vid>` (for example `br0.4088` for guest),
+on the hub and on the satellites. The tests of SDG-13552 passed for that
+reason.
+
+### Direction
+
+Treat a port that DSA took out of the offload as foreign towards its
+sibling ports in the FDB and the host VLAN paths, as a port of another
+switch. The sibling ports then hold a host entry towards the CPU for each
+host of the port, and the switch sends the traffic to the host only to the
+CPU, without the flood to the other ports.
+
+## A host that roams to a port out of the offload can leave a stale CPU entry
+
+**Status:** Known, not addressed. Found on 2026-11-19 by a code review of
+patch 990-09-04, kernel 6.18.60. The case that this entry describes is
+not seen on a unit.
+
+### Symptom
+
+A host roams from a foreign port, for example guest WiFi, to a port that
+DSA took out of the bridge offload. If the bridge entry of the host on
+that port is gone before the port joins the offload again, the switch
+sends the traffic to the host to the CPU after the join. The entry is
+gone when it ages out, or when a link down of the port flushes it.
+
+The bridge drops that traffic when it comes from another port of the
+switch, until it learns the host again from a frame that reaches the CPU.
+
+### Root cause
+
+- At the roam, the bridge sends the event for the new port only to that
+  port, and `dsa_user_fdb_event()` drops it, because the port has no
+  `dp->bridge`. So the sibling ports keep the static host entry towards
+  the CPU.
+- At the join, the FDB replay releases that host entry through
+  `dsa_user_bridge_host_fdb_release()`, for each bridge entry on the port.
+  An entry that is gone is not in the replay.
+- The tagger marks the frame from the CPU host entry
+  (`dsa_default_offload_fwd_mark()`), and `nbp_switchdev_allowed_egress()`
+  refuses the port, because the port has the same hardware domain again.
+
+### Direction
+
+After the join, check each host entry that the sibling ports hold with
+`dsa_user_bridge_host_fdb_wanted()`, and delete each entry that it no
+longer wants. An entry that aged out is then also deleted.
