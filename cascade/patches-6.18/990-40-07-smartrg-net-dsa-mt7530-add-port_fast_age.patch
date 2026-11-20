@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Koral Ilgun <koral.ilgun@adtran.com>
+Date: Thu, 19 Nov 2026 11:23:24 -0800
+Subject: [PATCH] net: dsa: mt7530: add port_fast_age
+
+Without port_fast_age, the dynamic entries of a port stay in the
+address table when the port leaves the bridge or stops forwarding,
+until they age out. A port that DSA takes out of the bridge offload
+then loses the replies to its hosts: the switch still sends them to
+the port, and the port map of the sender no longer has it.
+
+With port_fast_age, DSA deletes the dynamic entries of a bridge port
+with learning on at each of these events:
+
+- the STP state changes from learning or forwarding to disabled,
+  blocking or listening, for example at a link down, or when the port
+  leaves the bridge;
+- the learning flag clears while the STP state is learning or
+  forwarding: the bridge clears BR_LEARNING, or DSA takes the port out
+  of the bridge offload.
+
+Each time, DSA also asks the bridge to flush its entries of the port,
+except when DSA takes the port out of the offload, because the port
+then has no bridge in DSA. Upstream DSA does the same for each driver
+with port_fast_age.
+
+Delete the dynamic entries of the port with the commands that the
+FDB dump and the FDB delete already use. One search collects them
+before the deletes, because a delete must not run in the middle of a
+search. The delete uses the key of the bridge FID, so an entry with
+another key stays until it ages out.
+---
+  drivers/net/dsa/mt7530.c |   48 ++++++++++++++++++++++++++++++++++++++++++++++
+  1 file changed, 48 insertions(+)
+
+--- a/drivers/net/dsa/mt7530.c
++++ b/drivers/net/dsa/mt7530.c
+@@ -3592,6 +3592,53 @@ static int mt7988_setup(struct dsa_switc
+ 	return mt7531_setup_common(ds);
+ }
+ 
++/* The driver has no flush of the address table by port, so delete the
++ * dynamic entries of the port one by one. A delete runs its own table
++ * command, which must not run in the middle of a search, so the search
++ * collects the entries first. The delete uses the key of the bridge FID; an
++ * entry with another key stays until it ages out.
++ */
++static void
++mt7530_port_fast_age(struct dsa_switch *ds, int port)
++{
++	struct mt7530_priv *priv = ds->priv;
++	int cnt = MT7530_NUM_FDB_RECORDS;
++	struct mt7530_fdb fdb = { 0 };
++	struct mt7530_fdb *entries;
++	int i, n = 0;
++	u32 rsp = 0;
++
++	entries = kvmalloc_array(MT7530_NUM_FDB_RECORDS, sizeof(*entries),
++				 GFP_KERNEL);
++	if (!entries)
++		return;
++
++	mutex_lock(&priv->reg_mutex);
++
++	if (mt7530_fdb_cmd(priv, MT7530_FDB_START, &rsp) < 0)
++		goto out;
++
++	do {
++		if (!(rsp & ATC_SRCH_HIT))
++			continue;
++
++		mt7530_fdb_read(priv, &fdb);
++		if (fdb.port_mask == BIT(port) && !fdb.noarp)
++			entries[n++] = fdb;
++	} while (--cnt && !(rsp & ATC_SRCH_END) &&
++		 !mt7530_fdb_cmd(priv, MT7530_FDB_NEXT, &rsp));
++
++	for (i = 0; i < n; i++) {
++		mt7530_fdb_write(priv, entries[i].vid, BIT(port),
++				 entries[i].mac, -1, STATIC_EMP);
++		mt7530_fdb_cmd(priv, MT7530_FDB_WRITE, NULL);
++	}
++
++out:
++	mutex_unlock(&priv->reg_mutex);
++	kvfree(entries);
++}
++
+ const struct dsa_switch_ops mt7530_switch_ops = {
+ 	.get_tag_protocol	= mtk_get_tag_protocol,
+ 	.setup			= mt753x_setup,
+@@ -3617,6 +3664,7 @@ const struct dsa_switch_ops mt7530_switc
+ 	.port_fdb_add		= mt7530_port_fdb_add,
+ 	.port_fdb_del		= mt7530_port_fdb_del,
+ 	.port_fdb_dump		= mt7530_port_fdb_dump,
++	.port_fast_age		= mt7530_port_fast_age,
+ 	//.port_mdb_add		= mt7530_port_mdb_add,
+ 	//.port_mdb_del		= mt7530_port_mdb_del,
+ 	.port_vlan_filtering	= mt7530_port_vlan_filtering,

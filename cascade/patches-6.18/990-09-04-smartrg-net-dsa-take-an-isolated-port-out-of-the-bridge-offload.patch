@@ -1,0 +1,231 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Koral Ilgun <koral.ilgun@adtran.com>
+Date: Thu, 19 Nov 2026 10:41:40 -0800
+Subject: [PATCH] net: dsa: take an isolated port out of the bridge offload
+
+A switch forwards between two of its ports without the CPU. A filter
+on the CPU, such as the BPF of bridger for client isolation, then
+never sees the traffic of a port that BR_ISOLATED marks, and two
+isolated hosts reach each other through a non-isolated port of each
+switch on the path.
+
+A switch that sets unoffload_isolated_ports now has DSA take such a
+port out of the bridge offload, as if the driver had refused the
+join. The switch then sends all traffic of the port to the CPU, and
+the software bridge forwards it. When BR_ISOLATED clears, the port
+joins the offload again.
+
+The bridge sets BR_ISOLATED only on a port that is already a member,
+and the flag events arrive in atomic context or from the deferred
+switchdev queue, so a work item with rtnl_lock changes the offload.
+
+The bridge keeps its entries of the port at each change. The FDB
+replay of the join then releases the host entries that the other
+ports hold towards the CPU for a host that moved to the port while it
+was out of the offload.
+
+DSA adds no host entries for a port out of the offload, so the switch
+reaches its hosts by unknown-unicast flooding, to the CPU port, which
+must be a member of the VLAN, and to the other ports with flooding on.
+
+While the port is out of the offload, DSA takes its VLAN changes
+without a write to the switch. Otherwise the bridge adds the VLAN to
+the 8021q VID list of the port, and at the join DSA restores that
+list after the VLAN replay without the PVID and untagged flags, which
+clears the PVID of the port in the switch.
+---
+  include/net/dsa.h |   12 ++++++
+  net/dsa/user.c    |   94 ++++++++++++++++++++++++++++++++++++++++++++++-
+  2 files changed, 104 insertions(+), 2 deletions(-)
+
+--- a/include/net/dsa.h
++++ b/include/net/dsa.h
+@@ -289,6 +289,12 @@ struct dsa_port {
+ 
+ 	u8			setup:1;
+ 
++	/* Valid only on user ports, under rtnl_lock: DSA took the port out
++	 * of the bridge offload because the bridge port is isolated.
++	 */
++	u8			isolation_unoffloaded:1;
++	struct work_struct	isolation_work;
++
+ 	struct device_node	*dn;
+ 	unsigned int		ageing_time;
+ 
+@@ -422,6 +428,12 @@ struct dsa_switch {
+ 	 */
+ 	u32			assisted_learning_on_cpu_port:1;
+ 
++	/* Take an isolated bridge port out of the bridge offload. The switch
++	 * then sends all its traffic to the CPU, and the software bridge
++	 * forwards it, so that a filter on the CPU sees it.
++	 */
++	u32			unoffload_isolated_ports:1;
++
+ 	/* In case vlan_filtering_is_global is set, the VLAN awareness state
+ 	 * should be retrieved from here and not from the per-port settings.
+ 	 */
+--- a/net/dsa/user.c
++++ b/net/dsa/user.c
+@@ -585,6 +585,29 @@ static int dsa_user_ioctl(struct net_dev
+ 	return phylink_mii_ioctl(p->dp->pl, ifr, cmd);
+ }
+ 
++/* A port that DSA took out of the offload because of BR_ISOLATED must still
++ * see the flag change, to join the offload again when the flag clears.
++ */
++static bool dsa_user_isolation_attr(struct dsa_port *dp, struct net_device *dev,
++				    const struct switchdev_attr *attr)
++{
++	return dp->isolation_unoffloaded && attr->orig_dev == dev &&
++	       (attr->u.brport_flags.mask & BR_ISOLATED);
++}
++
++/* The VLANs of a port that DSA took out of the offload must not reach the
++ * 8021q VID list of the port: the bridge adds a VLAN there when the switch
++ * does not take it, and when the port joins the offload again, DSA restores
++ * that list after the VLAN replay without the PVID and untagged flags, which
++ * clears the PVID of the port in the switch. The replay at the join programs
++ * the VLANs that the port has then.
++ */
++static bool dsa_user_isolation_vlan(struct dsa_port *dp, struct net_device *dev,
++				    const struct switchdev_obj *obj)
++{
++	return dp->isolation_unoffloaded && obj->orig_dev == dev;
++}
++
+ static int dsa_user_port_attr_set(struct net_device *dev, const void *ctx,
+ 				  const struct switchdev_attr *attr,
+ 				  struct netlink_ext_ack *extack)
+@@ -628,6 +651,9 @@ static int dsa_user_port_attr_set(struct
+ 		ret = dsa_port_mst_enable(dp, attr->u.mst, extack);
+ 		break;
+ 	case SWITCHDEV_ATTR_ID_PORT_PRE_BRIDGE_FLAGS:
++		if (dsa_user_isolation_attr(dp, dev, attr))
++			return 0;
++
+ 		if (!dsa_port_offloads_bridge_port(dp, attr->orig_dev))
+ 			return -EOPNOTSUPP;
+ 
+@@ -635,10 +661,19 @@ static int dsa_user_port_attr_set(struct
+ 						extack);
+ 		break;
+ 	case SWITCHDEV_ATTR_ID_PORT_BRIDGE_FLAGS:
++		if (dsa_user_isolation_attr(dp, dev, attr)) {
++			schedule_work(&dp->isolation_work);
++			return 0;
++		}
++
+ 		if (!dsa_port_offloads_bridge_port(dp, attr->orig_dev))
+ 			return -EOPNOTSUPP;
+ 
+ 		ret = dsa_port_bridge_flags(dp, attr->u.brport_flags, extack);
++		if (!ret && dp->ds->unoffload_isolated_ports &&
++		    attr->orig_dev == dev &&
++		    (attr->u.brport_flags.mask & BR_ISOLATED))
++			schedule_work(&dp->isolation_work);
+ 		break;
+ 	case SWITCHDEV_ATTR_ID_VLAN_MSTI:
+ 		if (!dsa_port_offloads_bridge_dev(dp, attr->orig_dev))
+@@ -761,7 +796,9 @@ static int dsa_user_port_obj_add(struct
+ 		err = dsa_port_bridge_host_mdb_add(dp, SWITCHDEV_OBJ_PORT_MDB(obj));
+ 		break;
+ 	case SWITCHDEV_OBJ_ID_PORT_VLAN:
+-		if (dsa_port_offloads_bridge_port(dp, obj->orig_dev))
++		if (dsa_user_isolation_vlan(dp, dev, obj))
++			err = 0;
++		else if (dsa_port_offloads_bridge_port(dp, obj->orig_dev))
+ 			err = dsa_user_vlan_add(dev, obj, extack);
+ 		else
+ 			err = dsa_user_host_vlan_add(dev, obj, extack);
+@@ -842,7 +879,9 @@ static int dsa_user_port_obj_del(struct
+ 		err = dsa_port_bridge_host_mdb_del(dp, SWITCHDEV_OBJ_PORT_MDB(obj));
+ 		break;
+ 	case SWITCHDEV_OBJ_ID_PORT_VLAN:
+-		if (dsa_port_offloads_bridge_port(dp, obj->orig_dev))
++		if (dsa_user_isolation_vlan(dp, dev, obj))
++			err = 0;
++		else if (dsa_port_offloads_bridge_port(dp, obj->orig_dev))
+ 			err = dsa_user_vlan_del(dev, obj);
+ 		else
+ 			err = dsa_user_host_vlan_del(dev, obj);
+@@ -2102,6 +2141,52 @@ out:
+ 	dsa_hw_port_list_free(&hw_port_list);
+ }
+ 
++/* The bridge sets BR_ISOLATED only on a port that is already a member, and
++ * the flag events arrive with spinlocks held or from the deferred switchdev
++ * queue. So a work item with rtnl_lock changes the offload.
++ */
++static void dsa_user_isolation_work(struct work_struct *work)
++{
++	struct dsa_port *dp = container_of(work, struct dsa_port,
++					   isolation_work);
++	struct net_device *user = dp->user;
++	struct net_device *br;
++	bool isolated;
++	int err;
++
++	rtnl_lock();
++
++	br = netdev_master_upper_dev_get(user);
++	if (!br || !netif_is_bridge_master(br))
++		goto out;
++
++	isolated = br_port_flag_is_set(user, BR_ISOLATED);
++
++	if (isolated && dsa_port_offloads_bridge_dev(dp, br)) {
++		dsa_port_pre_bridge_leave(dp, br);
++		dsa_port_bridge_leave(dp, br);
++		dp->isolation_unoffloaded = true;
++		goto out;
++	}
++
++	if (isolated || !dp->isolation_unoffloaded)
++		goto out;
++
++	/* Keep the bridge entries of the port: the FDB replay of the join
++	 * then releases the host entries that the other ports hold towards
++	 * the CPU for a host that moved to this port.
++	 */
++	dp->isolation_unoffloaded = false;
++	err = dsa_port_bridge_join(dp, br, NULL);
++	if (!err)
++		dsa_bridge_mtu_normalization(dp);
++	else
++		netdev_err(user, "failed to offload the bridge port again: %pe\n",
++			   ERR_PTR(err));
++out:
++	rtnl_unlock();
++}
++
+ int dsa_user_change_mtu(struct net_device *dev, int new_mtu)
+ {
+ 	struct net_device *conduit = dsa_user_to_conduit(dev);
+@@ -2840,6 +2925,7 @@ int dsa_user_create(struct dsa_port *por
+ 		goto out_free;
+ 
+ 	p->dp = port;
++	INIT_WORK(&port->isolation_work, dsa_user_isolation_work);
+ 	INIT_LIST_HEAD(&p->mall_tc_list);
+ 	INIT_LIST_HEAD(&p->bridge_host_fdbs);
+ 	port->user = user_dev;
+@@ -2918,6 +3004,9 @@ void dsa_user_destroy(struct net_device
+ 	phylink_disconnect_phy(dp->pl);
+ 	rtnl_unlock();
+ 
++	/* After the unregister, no flag event can queue the work again */
++	cancel_work_sync(&dp->isolation_work);
++
+ 	dsa_port_phylink_destroy(dp);
+ 	gro_cells_destroy(&p->gcells);
+ 	free_netdev(user_dev);
+@@ -3026,6 +3115,7 @@ static int dsa_user_changeupper(struct n
+ 			err = notifier_from_errno(err);
+ 		} else {
+ 			dsa_port_bridge_leave(dp, info->upper_dev);
++			dp->isolation_unoffloaded = false;
+ 			err = NOTIFY_OK;
+ 		}
+ 	} else if (netif_is_lag_master(info->upper_dev)) {

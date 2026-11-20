@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Koral Ilgun <koral.ilgun@adtran.com>
+Date: Fri, 20 Nov 2026 14:30:00 -0800
+Subject: [PATCH] net: bridge: clear the hwdom of a port that stops the offload
+
+A switchdev driver can stop the offload of a bridge port while the
+port stays a member of the bridge. DSA does this in
+dsa_port_change_conduit(), and for an isolated port of a switch that
+sets unoffload_isolated_ports. The port then keeps its hardware
+domain: nbp_switchdev_del() does not clear it, and
+nbp_switchdev_hwdom_put() finds the port itself in the port list, so
+the hardware domain also stays busy. nbp_switchdev_allowed_egress()
+then refuses the port for each frame with the forwarding mark from
+another port of the switch, although the switch no longer forwards
+to the port, and the frame is lost.
+
+Clear the hardware domain when the last offload of the port stops. A
+port that stopped the offload keeps its ppid, so a port that offloads
+again takes its hardware domain only from a port that still offloads,
+or else gets a new one.
+---
+  net/bridge/br_switchdev.c |   15 ++++++++++-----
+  1 file changed, 10 insertions(+), 5 deletions(-)
+
+--- a/net/bridge/br_switchdev.c
++++ b/net/bridge/br_switchdev.c
+@@ -266,9 +266,12 @@ static int nbp_switchdev_hwdom_set(struc
+ 	struct net_bridge_port *p;
+ 	int hwdom;
+ 
+-	/* joining is yet to be added to the port list. */
++	/* joining can already be in the port list, and so can another port
++	 * that stopped the offload but stays a member. Both have no hwdom.
++	 */
+ 	list_for_each_entry(p, &br->port_list, list) {
+-		if (netdev_phys_item_id_same(&joining->ppid, &p->ppid)) {
++		if (p->hwdom &&
++		    netdev_phys_item_id_same(&joining->ppid, &p->ppid)) {
+ 			joining->hwdom = p->hwdom;
+ 			return 0;
+ 		}
+@@ -288,9 +291,9 @@ static void nbp_switchdev_hwdom_put(stru
+ 	struct net_bridge *br = leaving->br;
+ 	struct net_bridge_port *p;
+ 
+-	/* leaving is no longer in the port list. */
++	/* leaving is still in the port list if it stays a member */
+ 	list_for_each_entry(p, &br->port_list, list) {
+-		if (p->hwdom == leaving->hwdom)
++		if (p != leaving && p->hwdom == leaving->hwdom)
+ 			return;
+ 	}
+ 
+@@ -349,8 +352,10 @@ static void nbp_switchdev_del(struct net
+ 	if (p->offload_count)
+ 		return;
+ 
+-	if (p->hwdom)
++	if (p->hwdom) {
+ 		nbp_switchdev_hwdom_put(p);
++		p->hwdom = 0;
++	}
+ 
+ 	if (p->flags & BR_TX_FWD_OFFLOAD) {
+ 		p->flags &= ~BR_TX_FWD_OFFLOAD;

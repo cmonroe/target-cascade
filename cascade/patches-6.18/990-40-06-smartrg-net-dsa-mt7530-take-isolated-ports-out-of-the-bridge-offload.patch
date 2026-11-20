@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Koral Ilgun <koral.ilgun@adtran.com>
+Date: Thu, 19 Nov 2026 10:41:40 -0800
+Subject: [PATCH] net: dsa: mt7530: take isolated ports out of the bridge offload
+
+SmartOS isolates guest clients with a filter on the CPU. Let DSA take
+an isolated port out of the bridge offload, so that its traffic
+passes the CPU. This covers the en7581 switch too.
+---
+  drivers/net/dsa/mt7530.c |    6 +++++-
+  1 file changed, 5 insertions(+), 1 deletion(-)
+
+--- a/drivers/net/dsa/mt7530.c
++++ b/drivers/net/dsa/mt7530.c
+@@ -3427,9 +3427,13 @@ static int
+ mt753x_setup(struct dsa_switch *ds)
+ {
+ 	struct mt7530_priv *priv = ds->priv;
+-	int ret = priv->info->sw_setup(ds);
++	int ret;
+ 	int i;
+ 
++	ds->unoffload_isolated_ports = true;
++
++	ret = priv->info->sw_setup(ds);
++
+ 	if (ret)
+ 		return ret;
+ 
