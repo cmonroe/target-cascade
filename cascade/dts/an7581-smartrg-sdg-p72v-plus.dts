@@ -408,6 +408,12 @@
 	};
 };
 
+#include "an7581-smartrg-sdg-p72v-plus-power-limits-r0-RCM-AU-NZ.dtsi"
+#include "an7581-smartrg-sdg-p72v-plus-power-limits-r1-IC-CA.dtsi"
+#include "an7581-smartrg-sdg-p72v-plus-power-limits-r2-ETSI-GB.dtsi"
+#include "an7581-smartrg-sdg-p72v-plus-power-limits-r3-ETSI.dtsi"
+#include "an7581-smartrg-sdg-p72v-plus-power-limits-r4-FCC-US.dtsi"
+
 /* The MT7992 uses pcie0 (HIF2) and pcie1; nothing sits on pcie2 */
 &pcie2 {
 	status = "disabled";
