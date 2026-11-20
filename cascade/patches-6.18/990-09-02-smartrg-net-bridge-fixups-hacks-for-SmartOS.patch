@@ -24,7 +24,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/net/bridge/br_switchdev.c
 +++ b/net/bridge/br_switchdev.c
-@@ -85,7 +85,7 @@ bool nbp_switchdev_allowed_egress(const
+@@ -76,7 +76,7 @@ bool nbp_switchdev_allowed_egress(const
  /* Flags that can be offloaded to hardware */
  #define BR_PORT_FLAGS_HW_OFFLOAD (BR_LEARNING | BR_FLOOD | BR_PORT_MAB | \
  				  BR_MCAST_FLOOD | BR_BCAST_FLOOD | BR_PORT_LOCKED | \
