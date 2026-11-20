@@ -17,15 +17,54 @@ behind interface-switching PHYs (GPY211, MXL86211C) run the MAC at
 line speed and thus stay uncapped; rate-matching USXGMII PHYs keep the
 MAC above line speed and retain the cap.
 
+Give a queue without a cap the WRR weight that mtk_set_queue_speed()
+sets for its link speed, as for a capped queue. Commit f63959c7eec3
+("net: ethernet: mtk_eth_soc: implement multi-queue support for
+per-port queues") weighs the per-port queues by link speed. A queue
+at the reset weight 16 that drains at its 1 Gbps link rate would
+hold a capped 1 Gbps queue of the same scheduler at weight 10 to
+10/16 of that rate.
+
 Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c |   27 +++++++++++++-----------
- 1 file changed, 17 insertions(+), 10 deletions(-)
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c |   53 ++++++++++++++++++++--------
+ 1 file changed, 38 insertions(+), 15 deletions(-)
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -3901,33 +3901,40 @@ static int mtk_device_event(struct notif
+@@ -784,7 +784,7 @@ static void mtk_mac_link_down(struct phy
+ }
+ 
+ static void mtk_set_queue_speed(struct mtk_eth *eth, unsigned int idx,
+-				int speed)
++				int speed, bool rate_cap)
+ {
+ 	const struct mtk_soc_data *soc = eth->soc;
+ 	u32 ofs, val;
+@@ -894,6 +894,21 @@ static void mtk_set_queue_speed(struct m
+ 		}
+ 	}
+ 
++	/* Without a rate cap, keep the weight of the link speed. At the
++	 * reset weight (16), a queue that drains at its link rate holds
++	 * each capped queue of its scheduler to weight/16 of that rate.
++	 */
++	if (!rate_cap) {
++		if (mtk_qtx_sch_is_v3_layout(eth))
++			val &= ~(MTK_QTX_SCH_MAX_RATE_EN_V3 |
++				 MTK_QTX_SCH_MAX_RATE_MAN_V3 |
++				 MTK_QTX_SCH_MAX_RATE_EXP_V3);
++		else
++			val &= ~(MTK_QTX_SCH_MAX_RATE_EN |
++				 MTK_QTX_SCH_MAX_RATE_MAN |
++				 MTK_QTX_SCH_MAX_RATE_EXP);
++	}
++
+ out:
+ 	mtk_w32(eth, idx / MTK_QTX_PER_PAGE, soc->reg_map->qdma.page);
+ 	ofs = MTK_QTX_OFFSET * (idx % MTK_QTX_PER_PAGE);
+@@ -3901,40 +3916,48 @@ static int mtk_device_event(struct notif
  	struct dsa_port *dp;
  	unsigned int queue;
  
@@ -76,3 +115,15 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (queue >= eth->soc->num_tx_queues)
  		return NOTIFY_DONE;
  
+-	if (mac->speed > 0 && mac->speed <= s.base.speed)
+-		s.base.speed = 0;
+-
+-	mtk_set_queue_speed(eth, queue, s.base.speed);
++	/* When the MAC link itself is the bottleneck, a cap only costs
++	 * throughput.
++	 */
++	mtk_set_queue_speed(eth, queue, s.base.speed,
++			    !(mac->speed > 0 && mac->speed <= s.base.speed));
+ 
+ 	return NOTIFY_DONE;
+ }
