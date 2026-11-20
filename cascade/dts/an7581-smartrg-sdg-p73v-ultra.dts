@@ -18,7 +18,7 @@
 #define NPU_TX_PACKET_NUM	28672
 
 / {
-	model = "SmartRG SDG P73v Ultra+";
+	model = "SmartRG SDG P73v Ultra";
 	compatible = "smartrg,sdg-p73v-ultra", "airoha,an7581", "airoha,en7581";
 
 	aliases {
@@ -426,6 +426,12 @@
 	};
 
 };
+
+#include "an7581-smartrg-sdg-p73v-ultra-power-limits-r0-RCM-AU-NZ.dtsi"
+#include "an7581-smartrg-sdg-p73v-ultra-power-limits-r1-IC-CA.dtsi"
+#include "an7581-smartrg-sdg-p73v-ultra-power-limits-r2-ETSI-GB.dtsi"
+#include "an7581-smartrg-sdg-p73v-ultra-power-limits-r3-ETSI.dtsi"
+#include "an7581-smartrg-sdg-p73v-ultra-power-limits-r4-FCC-US.dtsi"
 
 &pcie1 {
 	status = "disabled";
