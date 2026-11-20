@@ -142,11 +142,25 @@ nothing else.
 the same file. The 6.18 handler knows only `regrd` and `regwr`, so that write
 always fails and has no effect. That is a separate fault of the script.
 
+### The same symptom on the qdma_txq files
+
+On 2026-11-20, during the work on SDG-13526, on an SDG-8612 with image
+26.11.3.101, kernel 6.18.60: each `echo "<7 values>" >
+/sys/kernel/debug/mtk_eth/qdma_txq6` failed with `write error: Bad address`.
+Read-backs of the file confirmed that both writes changed the queue.
+
+The handler is `mtk_qdma_queue_write()` in `mtk_ppe_debugfs.c` (patch
+990-34-02). It ignores `*offset`, and it returns `-EFAULT` when `sscanf()`
+finds fewer than 7 values. A second `write()` that carries only the newline
+gives that result after the first `write()` did the work. This is not
+confirmed on a unit.
+
 ### Direction
 
 Trace the `write()` calls with `strace` on a unit, and count them for one
 `echo`. If the shell writes twice, make the handler parse from offset 0 of the
-current write, or reject a write with `*ppos` other than 0.
+current write, or reject a write with `*ppos` other than 0. Apply the same
+change to `mtk_qdma_queue_write()`.
 
 ## A failed runtime change to mxl862xx-8021q leaves port maps on freed bridge ports
 
@@ -504,3 +518,36 @@ cascade kernel config enables it.
 
 Add a port to `port_mask` only when `!(isolated && other_isolated)`. Test
 it with a one-way stream, not with a ping.
+
+## A rate cap that appears later does not reach an offloaded flow on NETSYS v3
+
+**Status:** Known, minor, not tested on a unit. Found on 2026-11-20 in a code
+review for SDG-13526, in the mtk_eth_soc driver of the 6.18 kernel.
+
+### Root cause
+
+On NETSYS v3, `mtk_flow_set_output_device()` stamps the QID of the egress
+queue into a flow only when that queue has a rate cap
+(`mtk_queue_has_rate_cap()`, patch 990-32-04). Without the stamp, the flow
+bypasses HQoS. The driver reads the cap once, when it sets up the flow, and
+`mtk_set_queue_speed()` does not touch offloaded flows. So when a link change
+gives the queue a cap later, for example when a DSA port drops below the speed
+of its conduit, the existing flows go on without the cap until they are set
+up again.
+
+The header of 990-32-04 says that flows "are re-stamped automatically when
+mtk_set_queue_speed() later programs a cap". No driver code does that. The
+review did not check whether nf_flowtable removes and adds the flows after a
+link change, which would make the header true.
+
+### Why it is left alone
+
+Only NETSYS v3 (MT7988, MT7987) bypasses HQoS. The fault needs a cap that
+appears while flows exist, and it ends when the flows are set up again.
+
+### Direction
+
+Check whether nf_flowtable sets up the flows again after a link change of the
+egress port. If it does not, flush or stamp again the flows of the queue in
+`mtk_device_event()` when the cap changes. Else correct the header of
+990-32-04.
