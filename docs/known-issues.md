@@ -263,11 +263,23 @@ the unit.
 
 ## An image step run alone packs the FIT twice into the .sos
 
-**Status:** Known, minor, not reproduced in this form. Recorded on 2026-10-29
-during the work on SDG-13044. Scott Iveland saw a .sos of 116.6 MB in
-2026-09, after he ran the image step alone after a full build. The size alone
-does not prove the double FIT: an allcdts .sos of a full build is also about
-116 MB.
+**Status:** Known, minor, reproduced. Recorded on 2026-10-29 during the work
+on SDG-13044. Scott Iveland saw a .sos of 116.6 MB in 2026-09, after he ran
+the image step alone after a full build. The size alone does not prove the
+double FIT: an allcdts .sos of a full build is also about 116 MB.
+
+Reproduced on 2026-11-21 during the work on SDG-13599, with a polecat build
+of smartrg-master (27.2.0.101) from nothing, then `make target/install`
+alone:
+
+| File | After the full build | After the image step alone |
+| --- | --- | --- |
+| `root.squashfs` in the kernel build directory | 81,197,532 bytes | 103,040,416 bytes |
+| `.sos` | 102,468,192 bytes | 124,326,273 bytes |
+
+The squashfs grew by 21,842,884 bytes. The FIT of the full build stayed in
+`TARGET_DIR/Boot/fit-multi.itb` and has 22,129,923 bytes; squashfs compresses
+it a little.
 
 ### Symptom
 
