@@ -653,3 +653,82 @@ switch, until it learns the host again from a frame that reaches the CPU.
 After the join, check each host entry that the sibling ports hold with
 `dsa_user_bridge_host_fdb_wanted()`, and delete each entry that it no
 longer wants. An entry that aged out is then also deleted.
+
+
+## A TX forwarding offload reader can see hardware domain 0 during an unoffload
+
+**Status:** Known, not addressed. Found on 2026-11-23 by a code review of
+patch 990-09-05, kernel 6.18.60. The hardware of this target cannot reach
+it.
+
+### Root cause
+
+- 990-09-05 sets `p->hwdom = 0` in `nbp_switchdev_del()`. The flag
+  `BR_TX_FWD_OFFLOAD` clears in the same function.
+- `nbp_switchdev_frame_mark_tx_fwd_to_hwdom()` runs without a lock. It
+  loads `p->flags`, then `p->hwdom`, and nothing orders the two loads
+  against the two stores. A reader can load the flag while it is still
+  set and then load hardware domain 0. It then sets bit 0 in
+  `fwd_hwdoms`.
+- `nbp_switchdev_allowed_egress()` then refuses that frame to each port
+  with hardware domain 0, such as a WiFi interface. So a frame that the
+  bridge floods during the unoffload can miss those ports.
+- The order of the two stores does not close the window.
+
+### Why it is left alone
+
+Only a switch that sets `tx_fwd_offload` in `port_bridge_join()` sets the
+flag. In 6.18.60 these are `mv88e6xxx` and the `tag_8021q` users. mt7530,
+an8855 and mxl862xx do not, so `br_switchdev_tx_fwd_offload` stays off,
+and `nbp_switchdev_can_offload_tx_fwd()` returns before it reads the flag
+or the hardware domain.
+
+### Direction
+
+In `nbp_switchdev_frame_mark_tx_fwd_to_hwdom()`, load the hardware domain
+once with `READ_ONCE()`, skip the mark for 0, and use that value for
+`set_bit()`. The upstream form of 990-09-05 is to carry this guard. Take
+it back into this tree as a backport.
+
+## A port that got no hardware domain keeps its bridge offload count
+
+**Status:** Known, not addressed. Found on 2026-11-23 by a code review of
+patch 990-09-05, in `net/bridge/br_switchdev.c` of kernel 6.18.60. The net
+tree of 2026-11-23 has the same code. Not seen on a unit.
+
+### Root cause
+
+- `nbp_switchdev_add()` sets `p->ppid` and `p->offload_count = 1`, and then
+  calls `nbp_switchdev_hwdom_set()`.
+- When no hardware domain is free, `nbp_switchdev_hwdom_set()` returns
+  `-EBUSY`. `nbp_switchdev_add()` returns that error and keeps
+  `offload_count` at 1.
+- DSA treats the join as failed (`dsa_port_bridge_join()`, label
+  `out_rollback_unbridge`) and does not call
+  `switchdev_bridge_port_unoffload()`.
+- For a port that joins the bridge directly, the error fails
+  `netdev_master_upper_dev_link()`, and `br_add_if()` frees the port. So
+  the count does no harm there.
+- The count stays on a bridge port that remains: a LAG that is already a
+  bridge port, or a port in `dsa_port_change_conduit()`, which ignores the
+  error of the join. At the next offload, `nbp_switchdev_add()` sees
+  `offload_count` 1, increments it and returns 0. The port is then
+  offloaded with hardware domain 0, and its count never returns to 0.
+- By inference from `nbp_switchdev_allowed_egress()` of this tree, which
+  has `!p->hwdom ||`, the bridge then also forwards in software between
+  that port and the other ports of its switch, so flooded frames go out
+  twice. In net, which has no such test, the bridge instead refuses the
+  frames from that port to each port without offload.
+
+### Why it is left alone
+
+The error needs 63 hardware domains in use in one bridge
+(`BR_HWDOM_MAX` is `BITS_PER_LONG`). Before 990-09-05, a port that stopped
+the offload and stayed a member could leak its hardware domain, so the
+leaks could reach that count. 990-09-05 removes that leak.
+
+### Direction
+
+In `nbp_switchdev_add()`, set `offload_count` only after
+`nbp_switchdev_hwdom_set()` succeeds, or reset it on the error path. This
+is mainline bridge code, so the fix belongs upstream.
