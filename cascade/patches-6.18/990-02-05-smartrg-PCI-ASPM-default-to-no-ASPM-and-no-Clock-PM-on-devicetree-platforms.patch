@@ -1,0 +1,79 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Tue, 17 Nov 2026 19:22:29 -0800
+Subject: [PATCH] PCI/ASPM: default to no ASPM and no Clock PM on devicetree platforms
+
+Commit f3ac2ff14834 ("PCI/ASPM: Enable all ClockPM and ASPM states for
+devicetree platforms") and commit df5192d9bb0e ("PCI/ASPM: Enable
+only L0s and L1 for devicetree platforms") make L0s and L1 the
+default ASPM state of each devicetree link. Under the "default"
+policy, enumeration then enables ASPM on each link of an image that
+serves many boards. Most of those links are not tested with ASPM.
+
+On a devicetree platform, the default state of each link has no ASPM
+and no Clock PM. Enumeration clears both, as the "performance" policy
+does. A link does not keep its state at enumeration because a boot
+loader or a controller can leave ASPM or Clock PM on. A driver request
+through the PCI core still changes the default of its link.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/pci/pcie/aspm.c |   24 ++++++------------------
+ 1 file changed, 6 insertions(+), 18 deletions(-)
+
+--- a/drivers/pci/pcie/aspm.c
++++ b/drivers/pci/pcie/aspm.c
+@@ -243,7 +243,7 @@ struct pcie_link_state {
+ 	/* Clock PM state */
+ 	u32 clkpm_capable:1;		/* Clock PM capable? */
+ 	u32 clkpm_enabled:1;		/* Current Clock PM state */
+-	u32 clkpm_default:1;		/* Default Clock PM state by BIOS */
++	u32 clkpm_default:1;		/* Default Clock PM state by BIOS or override */
+ 	u32 clkpm_disable:1;		/* Clock PM disabled */
+ };
+ 
+@@ -797,24 +797,12 @@ static void aspm_l1ss_init(struct pcie_l
+ 		aspm_calc_l12_info(link, parent_l1ss_cap, child_l1ss_cap);
+ }
+ 
+-#define FLAG(x, y, d)	(((x) & (PCIE_LINK_STATE_##y)) ? d : "")
+-
+ static void pcie_aspm_override_default_link_state(struct pcie_link_state *link)
+ {
+-	struct pci_dev *pdev = link->downstream;
+-	u32 override;
+-
+-	/* For devicetree platforms, enable L0s and L1 by default */
++	/* For devicetree platforms, only a driver enables ASPM or Clock PM */
+ 	if (of_have_populated_dt()) {
+-		if (link->aspm_support & PCIE_LINK_STATE_L0S)
+-			link->aspm_default |= PCIE_LINK_STATE_L0S;
+-		if (link->aspm_support & PCIE_LINK_STATE_L1)
+-			link->aspm_default |= PCIE_LINK_STATE_L1;
+-		override = link->aspm_default & ~link->aspm_enabled;
+-		if (override)
+-			pci_info(pdev, "ASPM: default states%s%s\n",
+-				 FLAG(override, L0S, " L0s"),
+-				 FLAG(override, L1, " L1"));
++		link->aspm_default = 0;
++		link->clkpm_default = 0;
+ 	}
+ }
+ 
+@@ -901,8 +889,6 @@ static void pcie_aspm_cap_init(struct pc
+ 	/* Save default state */
+ 	link->aspm_default = link->aspm_enabled;
+ 
+-	pcie_aspm_override_default_link_state(link);
+-
+ 	/* Setup initial capable state. Will be updated later */
+ 	link->aspm_capable = link->aspm_support;
+ 
+@@ -1169,6 +1155,8 @@ void pcie_aspm_init_link_state(struct pc
+ 	/* Setup initial Clock PM state */
+ 	pcie_clkpm_cap_init(link, blacklist);
+ 
++	pcie_aspm_override_default_link_state(link);
++
+ 	/*
+ 	 * At this stage drivers haven't had an opportunity to change the
+ 	 * link policy setting. Enabling ASPM on broken hardware can cripple
