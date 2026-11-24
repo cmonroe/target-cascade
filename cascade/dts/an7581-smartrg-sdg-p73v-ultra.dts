@@ -381,11 +381,9 @@
 	pinctrl-0 = <&pcie0_rst_pins>;
 	status = "okay";
 
-/*
 	wifi-reset-gpios = <&en7581_pinctrl 30 GPIO_ACTIVE_LOW>;
 	wifi-reset-msleep = <100>;
 	wifi-deassert-msleep = <500>;
-*/
 
 	pcie@0,0 {
 		reg = <0x0000 0 0 0 0>;
