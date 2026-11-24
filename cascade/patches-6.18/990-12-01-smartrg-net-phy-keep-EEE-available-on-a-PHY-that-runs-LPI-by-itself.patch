@@ -1,0 +1,171 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 23 Nov 2026 11:37:12 -0800
+Subject: [PATCH] net: phy: keep EEE available on a PHY that runs LPI by itself
+
+phylink manages EEE for a MAC that implements the LPI operations. If
+that MAC has no LPI interface, as mtk_eth_soc on MT7988, phylink
+disables EEE at the PHY and refuses each ethtool EEE request. If the
+MAC has LPI on some interfaces, phylink limits EEE to the LPI modes
+of the MAC. A PHY that enters and leaves LPI by itself needs nothing
+from the MAC, so these limits have no reason there.
+
+A PHY driver declares this mode with a flag at probe. phylib then
+never asks the MAC for LPI and does not cycle the link for a change
+of the Tx LPI settings. phylink keeps the EEE configuration of phylib
+and passes ethtool EEE requests on without the limits of the MAC.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/phy/phy.c        |    5 +++--
+ drivers/net/phy/phy_device.c |    2 ++
+ drivers/net/phy/phylink.c    |   25 +++++++++++++++++++------
+ include/linux/phy.h          |    3 +++
+ 4 files changed, 27 insertions(+), 8 deletions(-)
+
+--- a/drivers/net/phy/phy.c
++++ b/drivers/net/phy/phy.c
+@@ -1018,7 +1018,8 @@ static int phy_check_link_status(struct
+ 		phydev->state = PHY_RUNNING;
+ 		err = genphy_c45_eee_is_active(phydev, NULL);
+ 		phydev->eee_active = err > 0;
+-		phydev->enable_tx_lpi = phydev->eee_cfg.tx_lpi_enabled &&
++		phydev->enable_tx_lpi = !phydev->autonomous_eee &&
++					phydev->eee_cfg.tx_lpi_enabled &&
+ 					phydev->eee_active;
+ 
+ 		phy_link_up(phydev);
+@@ -1941,7 +1942,7 @@ static void phy_ethtool_set_eee_noneg(st
+ {
+ 	bool enable_tx_lpi;
+ 
+-	if (!phydev->link)
++	if (!phydev->link || phydev->autonomous_eee)
+ 		return;
+ 
+ 	enable_tx_lpi = phydev->eee_cfg.tx_lpi_enabled && phydev->eee_active;
+--- a/drivers/net/phy/phy_device.c
++++ b/drivers/net/phy/phy_device.c
+@@ -3553,6 +3553,7 @@ static int phy_probe(struct device *dev)
+ 	int err = 0;
+ 
+ 	phydev->drv = phydrv;
++	phydev->autonomous_eee = false;
+ 
+ 	/* Disable the interrupt if the PHY doesn't support it
+ 	 * but the interrupt is still a valid one
+@@ -3672,6 +3673,7 @@ static int phy_probe(struct device *dev)
+ out:
+ 	sfp_bus_del_upstream(phydev->sfp_bus);
+ 	phydev->sfp_bus = NULL;
++	phydev->autonomous_eee = false;
+ 
+ 	if (!phydev->is_on_sfp_module)
+ 		phy_led_triggers_unregister(phydev);
+--- a/drivers/net/phy/phylink.c
++++ b/drivers/net/phy/phylink.c
+@@ -2418,12 +2418,19 @@ static int phylink_validate_phy(struct p
+ 	return phylink_validate(pl, supported, state);
+ }
+ 
++/* A PHY that runs LPI by itself needs no LPI support from the MAC */
++static bool phylink_mac_manages_eee(struct phylink *pl, struct phy_device *phy)
++{
++	return pl->mac_supports_eee_ops && !(phy && phy->autonomous_eee);
++}
++
+ static int phylink_bringup_phy(struct phylink *pl, struct phy_device *phy,
+ 			       phy_interface_t interface)
+ {
+ 	struct phylink_link_state config;
+ 	__ETHTOOL_DECLARE_LINK_MODE_MASK(supported);
+ 	char *irq_str;
++	bool mac_lpi;
+ 	int ret;
+ 
+ 	/*
+@@ -2476,7 +2483,8 @@ static int phylink_bringup_phy(struct ph
+ 	/* If the MAC supports phylink managed EEE, restrict the EEE
+ 	 * advertisement according to the MAC's LPI capabilities.
+ 	 */
+-	if (pl->mac_supports_eee) {
++	mac_lpi = phylink_mac_manages_eee(pl, phy);
++	if (mac_lpi && pl->mac_supports_eee) {
+ 		/* If EEE is enabled, then we need to call phy_support_eee()
+ 		 * to ensure that the advertising mask is appropriately set.
+ 		 * This also enables EEE at the PHY.
+@@ -2497,7 +2505,7 @@ static int phylink_bringup_phy(struct ph
+ 		 */
+ 		linkmode_and(phy->advertising_eee, phy->advertising_eee,
+ 			     pl->supported_lpi);
+-	} else if (pl->mac_supports_eee_ops) {
++	} else if (mac_lpi) {
+ 		/* MAC supports phylink EEE, but wants EEE always disabled. */
+ 		phy_disable_eee(phy);
+ 	}
+@@ -3593,16 +3601,18 @@ EXPORT_SYMBOL_GPL(phylink_get_eee_err);
+ int phylink_ethtool_get_eee(struct phylink *pl, struct ethtool_keee *eee)
+ {
+ 	int ret = -EOPNOTSUPP;
++	bool mac_lpi;
+ 
+ 	ASSERT_RTNL();
+ 
+-	if (pl->mac_supports_eee_ops && !pl->mac_supports_eee)
++	mac_lpi = phylink_mac_manages_eee(pl, pl->phydev);
++	if (mac_lpi && !pl->mac_supports_eee)
+ 		return ret;
+ 
+ 	if (pl->phydev) {
+ 		ret = phy_ethtool_get_eee(pl->phydev, eee);
+ 		/* Restrict supported linkmode mask */
+-		if (ret == 0 && pl->mac_supports_eee_ops)
++		if (ret == 0 && mac_lpi)
+ 			linkmode_and(eee->supported, eee->supported,
+ 				     pl->supported_lpi);
+ 	}
+@@ -3620,21 +3630,24 @@ int phylink_ethtool_set_eee(struct phyli
+ {
+ 	bool mac_eee = pl->mac_supports_eee;
+ 	int ret = -EOPNOTSUPP;
++	bool mac_lpi;
+ 
+ 	ASSERT_RTNL();
+ 
++	mac_lpi = phylink_mac_manages_eee(pl, pl->phydev);
++
+ 	phylink_dbg(pl, "mac %s phylink EEE%s, adv %*pbl, LPI%s timer %uus\n",
+ 		    mac_eee ? "supports" : "does not support",
+ 		    eee->eee_enabled ? ", enabled" : "",
+ 		    __ETHTOOL_LINK_MODE_MASK_NBITS, eee->advertised,
+ 		    eee->tx_lpi_enabled ? " enabled" : "", eee->tx_lpi_timer);
+ 
+-	if (pl->mac_supports_eee_ops && !mac_eee)
++	if (mac_lpi && !mac_eee)
+ 		return ret;
+ 
+ 	if (pl->phydev) {
+ 		/* Restrict advertisement mask */
+-		if (pl->mac_supports_eee_ops)
++		if (mac_lpi)
+ 			linkmode_and(eee->advertised, eee->advertised,
+ 				     pl->supported_lpi);
+ 		ret = phy_ethtool_set_eee(pl->phydev, eee);
+--- a/include/linux/phy.h
++++ b/include/linux/phy.h
+@@ -606,6 +606,8 @@ struct macsec_ops;
+  * @advertising_eee: Currently advertised EEE linkmodes
+  * @enable_tx_lpi: When True, MAC should transmit LPI to PHY
+  * @eee_active: phylib private state, indicating that EEE has been negotiated
++ * @autonomous_eee: Set by the PHY driver at probe: the PHY enters and
++ *	leaves LPI by itself, and the MAC must not transmit LPI to it
+  * @eee_cfg: User configuration of EEE
+  * @lp_advertising: Current link partner advertised linkmodes
+  * @host_interfaces: PHY interface modes supported by host
+@@ -729,6 +731,7 @@ struct phy_device {
+ 	__ETHTOOL_DECLARE_LINK_MODE_MASK(eee_disabled_modes);
+ 	bool enable_tx_lpi;
+ 	bool eee_active;
++	bool autonomous_eee;
+ 	struct eee_config eee_cfg;
+ 
+ 	/* Host supported PHY interface types. Should be ignored if empty. */
