@@ -1,0 +1,52 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 23 Nov 2026 23:40:00 -0800
+Subject: [PATCH] net: phy: realtek: add ALDPS to RTL8261C/D
+
+An RTL8261C/D port that is up without a link partner keeps its
+transmitter and receiver at full power. In link-down power saving the
+PHY sends link pulses only and wakes when it detects a signal.
+
+The driver enables ALDPS for a PHY node that has the existing
+realtek,aldps-enable property. It does not select crystal-off in
+ALDPS because that mode gives no further saving that a power meter
+shows.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/phy/realtek/realtek_main.c |   11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+--- a/drivers/net/phy/realtek/realtek_main.c
++++ b/drivers/net/phy/realtek/realtek_main.c
+@@ -361,6 +361,7 @@ struct rtl821x_priv {
+ struct rtl8261x_priv {
+ 	const char *fw_name;
+ 	bool fw_loaded;
++	bool enable_aldps;
+ 	/* LCR7's polarity bit doubles as the manual on/off level in
+ 	 * led_brightness_set(), so the configured polarity is kept here
+ 	 * to restore it whenever hardware control is set up again.
+@@ -424,6 +425,9 @@ static int rtl8261x_probe(struct phy_dev
+ 
+ 	phydev->priv = priv;
+ 
++	priv->enable_aldps = of_property_read_bool(dev->of_node,
++						   "realtek,aldps-enable");
++
+ 	ret = phy_write_mmd(phydev, MDIO_MMD_VEND2, RTL8261X_EXT_ADDR_REG,
+ 			    RTL_8261X_SUB_PHY_ID_ADDR);
+ 	if (ret < 0)
+@@ -899,6 +903,13 @@ static int rtl8261x_config_init(struct p
+ 	if (ret)
+ 		return ret;
+ 
++	if (priv->enable_aldps) {
++		ret = phy_set_bits_mmd(phydev, MDIO_MMD_VEND2, RTL8221B_PHYCR1,
++				       RTL8221B_PHYCR1_ALDPS_EN);
++		if (ret < 0)
++			return ret;
++	}
++
+ 	return rtl8261x_config_phy_eee(phydev);
+ }
+ 

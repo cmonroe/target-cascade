@@ -63,6 +63,7 @@
 		/* Realtek RTL8261 - LAN1 */
 		compatible = "ethernet-phy-ieee802.3-c45";
 		reg = <1>;
+		realtek,aldps-enable;
 		#thermal-sensor-cells = <0>;
 
 		reset-gpios = <&pio 62 GPIO_ACTIVE_LOW>;
@@ -102,6 +103,7 @@
 		/* Realtek RTL8261 - WAN */
 		compatible = "ethernet-phy-ieee802.3-c45";
 		reg = <2>;
+		realtek,aldps-enable;
 		#thermal-sensor-cells = <0>;
 
 		reset-gpios = <&pio 71 GPIO_ACTIVE_LOW>;
