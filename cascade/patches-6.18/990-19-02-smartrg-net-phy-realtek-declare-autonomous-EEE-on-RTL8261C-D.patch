@@ -1,0 +1,31 @@
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 23 Nov 2026 11:31:06 -0800
+Subject: [PATCH] net: phy: realtek: declare autonomous EEE on RTL8261C/D
+
+The driver always runs this PHY in PHY-mode EEE, so the PHY needs no
+LPI from the MAC. Declare that, so that EEE stays available behind a
+MAC that has no LPI on USXGMII. EEE still starts off until userspace
+enables it.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/net/phy/realtek/realtek_main.c |    8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+--- a/drivers/net/phy/realtek/realtek_main.c
++++ b/drivers/net/phy/realtek/realtek_main.c
+@@ -458,7 +458,13 @@ static int rtl8261x_probe(struct phy_dev
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	return phy_write_mmd(phydev, MDIO_MMD_AN, MDIO_AN_EEE_ADV2, 0);
++	ret = phy_write_mmd(phydev, MDIO_MMD_AN, MDIO_AN_EEE_ADV2, 0);
++	if (ret < 0)
++		return ret;
++
++	phydev->autonomous_eee = true;
++
++	return 0;
+ }
+ 
+ static int rtl8261x_get_features(struct phy_device *phydev)
