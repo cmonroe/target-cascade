@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Koral Ilgun <koral.ilgun@adtran.com>
+Date: Mon, 23 Nov 2026 17:05:56 -0800
+Subject: [PATCH] net: dsa: mxl862xx: keep the VLAN of a frame with an 802.1ad inner tag
+
+In VLAN-aware mode, the ingress EVLAN block of a user port accepts
+a frame with an 802.1Q outer tag and leaves the VID check to the
+VLAN filter. The rules for a frame with two tags match the inner
+tag only with the 802.1Q TPID. A frame with an 802.1Q outer tag and
+an 802.1ad inner tag therefore falls through to the catchall for a
+non-802.1Q outer tag. That rule removes the outer tag and inserts
+the PVID, so the frame leaves its VLAN and enters the PVID VLAN of
+the port.
+
+Leave the inner TPID unfiltered, so that the outer tag alone decides
+the VLAN. Change the VID 0 rule as well, because it must still catch
+a priority-tagged frame before the accept rule for any VID does.
+
+Fixes: d587f9b6dcc9 ("net: dsa: mxl862xx: implement VLAN functionality")
+---
+--- a/drivers/net/dsa/mxl862xx/mxl862xx.c
++++ b/drivers/net/dsa/mxl862xx/mxl862xx.c
+@@ -142,17 +142,22 @@ struct mxl862xx_evlan_rule_desc {
+  * guard, 802.1Q VID>0 frames match the ACCEPT rules first and
+  * pass through untouched; only non-8021Q TPID frames pass through
+  * to the NO_FILTER catchalls.
++ *
++ * The double-tag rules leave the inner TPID unfiltered. An 802.1Q
++ * outer tag decides the VLAN of the frame, whatever TPID the inner
++ * tag carries (e.g. 802.1ad); a filter on it would send such a frame
++ * to the catchall, which replaces its outer tag with the PVID.
+  */
+ static const struct mxl862xx_evlan_rule_desc ingress_aware_final[] = {
+ 	/* 802.1p / priority-tagged (VID 0): strip + PVID */
+-	{ FT_NORMAL,    FT_NORMAL, TP_8021Q, TP_8021Q, true,  EVLAN_STRIP1_AND_PVID_OR_DISCARD },
++	{ FT_NORMAL,    FT_NORMAL, TP_8021Q, TP_NONE,  true,  EVLAN_STRIP1_AND_PVID_OR_DISCARD },
+ 	{ FT_NORMAL,    FT_NO_TAG, TP_8021Q, TP_NONE,  true,  EVLAN_STRIP1_AND_PVID_OR_DISCARD },
+ 	/* Untagged: PVID insertion or discard */
+ 	{ FT_NO_TAG,    FT_NO_TAG, TP_NONE,  TP_NONE,  false, EVLAN_PVID_OR_DISCARD },
+ 	/* 802.1Q VID>0: accept - VF handles membership.
+ 	 * match_vid=false means any VID; VID=0 is already caught above.
+ 	 */
+-	{ FT_NORMAL,    FT_NORMAL, TP_8021Q, TP_8021Q, false, EVLAN_ACCEPT },
++	{ FT_NORMAL,    FT_NORMAL, TP_8021Q, TP_NONE,  false, EVLAN_ACCEPT },
+ 	{ FT_NORMAL,    FT_NO_TAG, TP_8021Q, TP_NONE,  false, EVLAN_ACCEPT },
+ 	/* Non-8021Q TPID (0x88A8 etc.): treat as untagged - strip + PVID */
+ 	{ FT_NO_FILTER, FT_NO_FILTER, TP_NONE, TP_NONE, false, EVLAN_STRIP1_AND_PVID_OR_DISCARD },
