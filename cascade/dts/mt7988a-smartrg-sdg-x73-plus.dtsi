@@ -12,6 +12,10 @@
 #include "mt7988-smartrg-base.dtsi"
 #include "mt7988-smartrg-sysled.dtsi"
 #include "mt7988-smartrg-radio-mt7995.dtsi"
+#include "mt7988a-smartrg-sdg-x73-plus-power-limits-r0-IC-CA.dtsi"
+#include "mt7988a-smartrg-sdg-x73-plus-power-limits-r1-ETSI-GB.dtsi"
+#include "mt7988a-smartrg-sdg-x73-plus-power-limits-r2-ETSI.dtsi"
+#include "mt7988a-smartrg-sdg-x73-plus-power-limits-r3-FCC-US.dtsi"
 
 / {
 	aliases {
