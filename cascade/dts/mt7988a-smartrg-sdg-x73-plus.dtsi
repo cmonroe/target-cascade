@@ -179,6 +179,10 @@
 	wifi-deassert-msleep = <500>;
 };
 
+&radio0 {
+	reset-gpios = <&pio 7 GPIO_ACTIVE_LOW>;
+};
+
 &pcie1 {
 	status = "okay";
 };

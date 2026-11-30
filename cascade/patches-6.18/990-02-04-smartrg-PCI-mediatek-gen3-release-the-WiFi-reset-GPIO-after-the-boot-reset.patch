@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Chad Monroe <chad@monroe.io>
+Date: Mon, 30 Nov 2026 11:31:53 -0800
+Subject: [PATCH] PCI: mediatek-gen3: release the WiFi reset GPIO after the boot reset
+
+The controller holds the WiFi reset GPIO from probe on, so the WiFi
+driver cannot request that line for a reset of its module.
+
+The controller releases the line after its pulse at probe. The line
+keeps its level, because the pin controllers of these SoCs do not
+change a line that a consumer frees. A resume gives no pulse. A
+controller that probes while the WiFi driver holds the line fails its
+GPIO request.
+
+Signed-off-by: Chad Monroe <chad@monroe.io>
+---
+ drivers/pci/controller/pcie-mediatek-gen3.c |    4 ++++
+ 1 file changed, 4 insertions(+)
+
+--- a/drivers/pci/controller/pcie-mediatek-gen3.c
++++ b/drivers/pci/controller/pcie-mediatek-gen3.c
+@@ -480,6 +480,10 @@ static int mtk_pcie_startup_port(struct
+ 		gpiod_set_value_cansleep(pcie->wifi_reset, 0);
+ 		msleep(pcie->wifi_deassert_delay_ms);
+ 		dev_info(pcie->dev, "WiFi reset pin done\n");
++
++		/* The WiFi driver requests this line for its own resets */
++		devm_gpiod_put(pcie->dev, pcie->wifi_reset);
++		pcie->wifi_reset = NULL;
+ 	}
+ 
+ 	/*

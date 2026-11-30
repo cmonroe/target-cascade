@@ -35,5 +35,6 @@
 };
 
 &radio0 {
+	reset-gpios = <&pio 7 GPIO_ACTIVE_LOW>;
 	ieee80211-freq-limit = <2400000 2500000>, <5170000 5835000>;
 };

@@ -20,6 +20,7 @@
 
 /* MT7995 tri band radio: main function on pcie0, second on pcie3 */
 &radio0 {
+	reset-gpios = <&pio 9 GPIO_ACTIVE_LOW>;
 	ieee80211-freq-limit = <2400000 2500000>, <5170000 5835000>, <5945000 7125000>;
 
 	band@2 {

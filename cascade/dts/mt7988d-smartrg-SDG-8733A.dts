@@ -231,6 +231,10 @@
 	status = "okay";
 };
 
+&radio0 {
+	reset-gpios = <&pio 9 GPIO_ACTIVE_LOW>;
+};
+
 &serial2 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart2_pins>;

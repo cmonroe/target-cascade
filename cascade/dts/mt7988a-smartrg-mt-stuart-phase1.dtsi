@@ -177,6 +177,7 @@
 			reg = <0x0000 0 0 0 0>;
 			#address-cells = <1>;
 			#size-cells = <0>;
+			reset-gpios = <&pio 7 GPIO_ACTIVE_LOW>;
 			nvmem-cells = <&eeprom_factory_0>, <&precal_factory_1e10>;
 			nvmem-cell-names = "eeprom", "precal";
 			ieee80211-freq-limit = <2400000 2500000>, <5170000 5835000>, <5945000 7125000>;
