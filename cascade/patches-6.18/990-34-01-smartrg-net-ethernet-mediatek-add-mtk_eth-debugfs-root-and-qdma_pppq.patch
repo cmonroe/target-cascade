@@ -51,7 +51,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		.ctx_ptr	= 0x4700,
  		.dtx_ptr	= 0x4704,
  		.crx_ptr	= 0x4710,
-@@ -895,9 +897,11 @@ static void mtk_set_queue_speed(struct m
+@@ -910,9 +912,11 @@ static void mtk_set_queue_speed(struct m
  	}
  
  out:
@@ -63,7 +63,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  }
  
  bool mtk_queue_has_rate_cap(struct mtk_eth *eth, unsigned int idx)
-@@ -908,8 +912,10 @@ bool mtk_queue_has_rate_cap(struct mtk_e
+@@ -923,8 +927,10 @@ bool mtk_queue_has_rate_cap(struct mtk_e
  	if (!MTK_HAS_CAPS(soc->caps, MTK_QDMA))
  		return false;
  
@@ -74,7 +74,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mask = mtk_qtx_sch_is_v3_layout(eth) ? MTK_QTX_SCH_MAX_RATE_EN_V3
  					     : MTK_QTX_SCH_MAX_RATE_EN;
-@@ -3020,6 +3026,7 @@ static int mtk_tx_alloc(struct mtk_eth *
+@@ -3035,6 +3041,7 @@ static int mtk_tx_alloc(struct mtk_eth *
  			soc->reg_map->qdma.crx_ptr);
  		mtk_w32(eth, ring->last_free_ptr, soc->reg_map->qdma.drx_ptr);
  
@@ -82,7 +82,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		for (i = 0; i < soc->num_tx_queues; i++) {
  			mtk_w32(eth, i / MTK_QTX_PER_PAGE,
  				soc->reg_map->qdma.page);
-@@ -3043,6 +3050,7 @@ static int mtk_tx_alloc(struct mtk_eth *
+@@ -3058,6 +3065,7 @@ static int mtk_tx_alloc(struct mtk_eth *
  				val |= MTK_QTX_SCH_LEAKY_BUCKET_EN;
  			mtk_w32(eth, val, soc->reg_map->qdma.qtx_sch + ofs);
  		}
@@ -90,7 +90,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		val = MTK_QDMA_TX_SCH_MAX_WFQ | (MTK_QDMA_TX_SCH_MAX_WFQ << 16);
  		mtk_w32(eth, val, soc->reg_map->qdma.tx_sch_rate);
  		if (mtk_is_netsys_v2_or_greater(eth))
-@@ -4821,6 +4829,7 @@ static void mtk_save_qdma_cfg(struct mtk
+@@ -4837,6 +4845,7 @@ static void mtk_save_qdma_cfg(struct mtk
  	struct mtk_qdma_params *params = &eth->qdma_params;
  	int i;
  
@@ -98,7 +98,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < eth->soc->num_tx_queues; i++) {
  		mtk_qdma_select_page(eth, i);
  
-@@ -4830,6 +4839,7 @@ static void mtk_save_qdma_cfg(struct mtk
+@@ -4846,6 +4855,7 @@ static void mtk_save_qdma_cfg(struct mtk
  			mtk_r32(eth, reg_map->qdma.qtx_sch + MTK_QTX_REG_OFS(i));
  	}
  	mtk_w32(eth, 0, reg_map->qdma.page);
@@ -106,7 +106,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	params->tx_sch[0] = mtk_r32(eth, reg_map->qdma.tx_sch_rate);
  	if (mtk_is_netsys_v2_or_greater(eth))
-@@ -4843,6 +4853,7 @@ static void mtk_restore_qdma_cfg(struct
+@@ -4859,6 +4869,7 @@ static void mtk_restore_qdma_cfg(struct
  	struct mtk_qdma_params *params = &eth->qdma_params;
  	int i;
  
@@ -114,7 +114,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	for (i = 0; i < eth->soc->num_tx_queues; i++) {
  		mtk_qdma_select_page(eth, i);
  
-@@ -4852,6 +4863,7 @@ static void mtk_restore_qdma_cfg(struct
+@@ -4868,6 +4879,7 @@ static void mtk_restore_qdma_cfg(struct
  			reg_map->qdma.qtx_sch + MTK_QTX_REG_OFS(i));
  	}
  	mtk_w32(eth, 0, reg_map->qdma.page);
@@ -122,7 +122,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mtk_w32(eth, params->tx_sch[0], reg_map->qdma.tx_sch_rate);
  	if (mtk_is_netsys_v2_or_greater(eth))
-@@ -6059,6 +6071,7 @@ static int mtk_probe(struct platform_dev
+@@ -6075,6 +6087,7 @@ static int mtk_probe(struct platform_dev
  	spin_lock_init(&eth->tx_irq_lock);
  	spin_lock_init(&eth->rx_irq_lock);
  	spin_lock_init(&eth->dim_lock);
@@ -130,7 +130,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	eth->rx_dim.mode = DIM_CQ_PERIOD_MODE_START_FROM_EQE;
  	INIT_WORK(&eth->rx_dim.work, mtk_dim_rx);
-@@ -6292,6 +6305,8 @@ static int mtk_probe(struct platform_dev
+@@ -6308,6 +6321,8 @@ static int mtk_probe(struct platform_dev
  			if (err)
  				goto err_deinit_ppe;
  		}
@@ -139,7 +139,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	/* we run 2 devices on the same DMA ring so we need a dummy device
-@@ -6342,6 +6357,7 @@ err_deinit_ppe:
+@@ -6358,6 +6373,7 @@ err_deinit_ppe:
  	 * hardware; cancel it before anything below is torn down.
  	 */
  	cancel_work_sync(&eth->pending_work);
@@ -147,7 +147,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (eth->dummy_dev) {
  		netif_napi_del(&eth->tx_napi);
  		netif_napi_del(&eth->rx_napi);
-@@ -6369,6 +6385,8 @@ static void mtk_remove(struct platform_d
+@@ -6385,6 +6401,8 @@ static void mtk_remove(struct platform_d
  
  	mtk_release_all_muxes(eth);
  

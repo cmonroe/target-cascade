@@ -21,7 +21,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -2793,6 +2793,9 @@ static int mtk_poll_tx_qdma(struct mtk_e
+@@ -2808,6 +2808,9 @@ static int mtk_poll_tx_qdma(struct mtk_e
  	cpu = ring->last_free_ptr;
  	dma = mtk_r32(eth, reg_map->qdma.drx_ptr);
  

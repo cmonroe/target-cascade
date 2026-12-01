@@ -21,7 +21,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -4790,7 +4790,11 @@ static void mtk_hw_warm_reset(struct mtk
+@@ -4806,7 +4806,11 @@ static void mtk_hw_warm_reset(struct mtk
  	}
  
  	if (mtk_is_netsys_v3_or_greater(eth)) {

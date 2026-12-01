@@ -39,7 +39,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int mtk_mdio_busy_wait(struct mtk_eth *eth)
  {
  	unsigned long t_start = jiffies;
-@@ -5407,9 +5418,8 @@ static void mtk_prepare_for_reset(struct
+@@ -5423,9 +5434,8 @@ static void mtk_prepare_for_reset(struct
  
  	/* set FE PPE ports link down */
  	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++) {
@@ -51,7 +51,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	/* adjust PPE configurations to prepare for reset */
-@@ -5473,6 +5483,12 @@ static void mtk_pending_work(struct work
+@@ -5489,6 +5499,12 @@ static void mtk_pending_work(struct work
  		}
  	}
  

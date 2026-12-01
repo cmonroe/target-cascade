@@ -19,7 +19,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -1399,6 +1399,9 @@ static bool mtk_rx_get_desc(struct mtk_e
+@@ -1414,6 +1414,9 @@ static bool mtk_rx_get_desc(struct mtk_e
  	if (!(rxd->rxd2 & RX_DMA_DONE))
  		return false;
  
