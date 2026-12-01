@@ -18,7 +18,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/pci/controller/pcie-mediatek-gen3.c
 +++ b/drivers/pci/controller/pcie-mediatek-gen3.c
-@@ -510,6 +510,14 @@ static int mtk_pcie_startup_port(struct
+@@ -518,6 +518,14 @@ static int mtk_pcie_startup_port(struct
  		writel_relaxed(val, pcie->base + PCIE_RST_CTRL_REG);
  	}
  

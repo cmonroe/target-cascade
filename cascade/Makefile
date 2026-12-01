@@ -25,17 +25,11 @@ UPSTREAM_MTK:=$(TOPDIR)/target/linux/mediatek
 UPSTREAM_AIROHA:=$(TOPDIR)/target/linux/airoha
 
 # Upstream airoha patches that must not apply on top of the upstream
-# mediatek series. 901 carries the identical change as mediatek
-# 330-snand-mtk-bmt-support; applying both fails. The others touch
-# files the mediatek series also patches (8250_port.c,
-# pcie-mediatek-gen3.c), so their hunks land with fuzz or offsets and
-# quilt refresh would rewrite them; they are carried rebased in the
-# patches-6.18/994-* series instead, keeping the stack fuzz-clean and
-# this series byte-stable under refresh.
-AIROHA_SKIP:=901-snand-mtk-bmt-support.patch \
-	886-uart-add-en7523-support.patch \
-	220-10-PCI-mediatek-gen3-set-PHY-mode-for-Airoha-EN7581.patch \
-	609-04-PCI-mediatek-gen3-Add-2-lanes-mode-support-for-Airoh.patch
+# mediatek series. 901 makes the identical change as mediatek
+# 330-snand-mtk-bmt-support; applying both fails. A patch that no longer
+# applies in place goes on this list, with a rebased copy in the
+# patches-6.18/994-* series.
+AIROHA_SKIP:=901-snand-mtk-bmt-support.patch
 
 include $(INCLUDE_DIR)/target.mk
 
@@ -67,6 +61,26 @@ endef
 # before this Makefile could redefine the body; rebind it.
 Kernel/Patch=$(Kernel/Patch/Default)
 
+PATCH_CHANGE_LINES = grep -E '^[-+]' $(1) | grep -vE '^(---|\+\+\+) '
+
+# $(1): quilt bank below patches/platform, $(2): reference directory.
+# quilt refresh rewrites the hunk offsets and the context of a patch that
+# another series shifted, so only the added and removed lines must match.
+define Cascade/UpstreamBankCheck
+	@changed=; \
+	[ "$$$$(ls $(PKG_BUILD_DIR)/patches/platform/$(1) | wc -l)" = "$$$$(ls $(2) | wc -l)" ] || changed=" (patch count)"; \
+	for p in $(2)/*.patch; do \
+		q=$(PKG_BUILD_DIR)/patches/platform/$(1)/$$$${p##*/}; \
+		[ "$$$$($(call PATCH_CHANGE_LINES,$$$$p))" = "$$$$($(call PATCH_CHANGE_LINES,$$$$q) 2>/dev/null)" ] || \
+			changed="$$$$changed $$$${p##*/}"; \
+	done; \
+	[ -z "$$$$changed" ] || { \
+		echo "ERROR: platform/$(1) patches were modified under quilt:$$$$changed"; \
+		echo "Upstream reference patches are read-only; fold the change into platform/cascade/ instead."; \
+		false; \
+	}
+endef
+
 # Refresh round-trips only the cascade delta. The upstream series are
 # read-only references: refreshing them under quilt would silently fork
 # them, so fail hard if their patches differ from the reference dirs.
@@ -75,18 +89,8 @@ define Quilt/Refresh/Kernel
 		echo "Unexpected series prefix; kernel patches must live in generic*/ or platform/{upstream-mediatek,upstream-airoha,cascade}/"; \
 		false; \
 	}
-	@diff -rq $(PKG_BUILD_DIR)/patches/platform/upstream-mediatek \
-		$(UPSTREAM_MTK)/patches-$(KERNEL_PATCHVER) >/dev/null || { \
-		echo "ERROR: platform/upstream-mediatek patches were modified under quilt."; \
-		echo "Upstream reference patches are read-only; fold the change into platform/cascade/ instead."; \
-		false; \
-	}
-	@diff -rq $(PKG_BUILD_DIR)/patches/platform/upstream-airoha \
-		$(AIROHA_STAGED) >/dev/null || { \
-		echo "ERROR: platform/upstream-airoha patches were modified under quilt."; \
-		echo "Upstream reference patches are read-only; fold the change into platform/cascade/ instead."; \
-		false; \
-	}
+	$(call Cascade/UpstreamBankCheck,upstream-mediatek,$(UPSTREAM_MTK)/patches-$(KERNEL_PATCHVER))
+	$(call Cascade/UpstreamBankCheck,upstream-airoha,$(AIROHA_STAGED))
 	$(call Quilt/RefreshDir,$(PKG_BUILD_DIR),$(GENERIC_BACKPORT_DIR),generic-backport/)
 	$(call Quilt/RefreshDir,$(PKG_BUILD_DIR),$(GENERIC_PATCH_DIR),generic/)
 	$(call Quilt/RefreshDir,$(PKG_BUILD_DIR),$(GENERIC_HACK_DIR),generic-hack/)

@@ -19,7 +19,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/pci/controller/pcie-mediatek-gen3.c
 +++ b/drivers/pci/controller/pcie-mediatek-gen3.c
-@@ -480,6 +480,10 @@ static int mtk_pcie_startup_port(struct
+@@ -488,6 +488,10 @@ static int mtk_pcie_startup_port(struct
  		gpiod_set_value_cansleep(pcie->wifi_reset, 0);
  		msleep(pcie->wifi_deassert_delay_ms);
  		dev_info(pcie->dev, "WiFi reset pin done\n");

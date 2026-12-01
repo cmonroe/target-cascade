@@ -14,7 +14,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/pci/controller/pcie-mediatek-gen3.c
 +++ b/drivers/pci/controller/pcie-mediatek-gen3.c
-@@ -192,6 +192,7 @@ struct mtk_msi_set {
+@@ -198,6 +198,7 @@ struct mtk_msi_set {
   * @num_lanes: Number of PCIe lanes for this port
   * @wifi_reset: reset pin for WIFI chip
   * @wifi_reset_delay_ms: delay time for WIFI chip reset
@@ -22,7 +22,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
   * @irq: PCIe controller interrupt number
   * @saved_irq_state: IRQ enable state saved at suspend time
   * @irq_lock: lock protecting IRQ register access
-@@ -216,6 +217,7 @@ struct mtk_gen3_pcie {
+@@ -224,6 +225,7 @@ struct mtk_gen3_pcie {
  
  	struct gpio_desc *wifi_reset;
  	u32 wifi_reset_delay_ms;
@@ -30,7 +30,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	int irq;
  	u32 saved_irq_state;
-@@ -470,10 +472,14 @@ static int mtk_pcie_startup_port(struct
+@@ -478,10 +480,14 @@ static int mtk_pcie_startup_port(struct
  	val |= PCIE_DISABLE_DVFSRC_VLT_REQ;
  	writel_relaxed(val, pcie->base + PCIE_MISC_CTRL_REG);
  
@@ -46,8 +46,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	/*
-@@ -952,6 +958,12 @@ static int mtk_pcie_parse_port(struct mt
- 		}
+@@ -978,6 +984,12 @@ static int mtk_pcie_parse_port(struct mt
+ 			return dev_err_probe(dev, PTR_ERR(pcie->sec_base), "failed to map secondary register base\n");
  	}
  
 +	ret = of_property_read_u32(dev->of_node, "wifi-deassert-msleep",
