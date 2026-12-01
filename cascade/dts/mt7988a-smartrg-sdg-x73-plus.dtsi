@@ -5,12 +5,13 @@
  *
  * The SDG-X73-Plus board, shared by its eMMC and its SPI-NAND variant.
  * The board dts files add the model, the compatible, the memory range
- * and the radio and factory includes, because the factory cells live on
- * a different medium per variant.
+ * and the factory include, because the factory cells live on a
+ * different medium per variant.
  */
 
 #include "mt7988-smartrg-base.dtsi"
 #include "mt7988-smartrg-sysled.dtsi"
+#include "mt7988-smartrg-radio-mt7995.dtsi"
 
 / {
 	aliases {

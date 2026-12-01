@@ -9,7 +9,6 @@
  */
 
 #include "mt7988a-smartrg-sdg-x73-plus.dtsi"
-#include "mt7988-smartrg-radio-mt7995.dtsi"
 
 / {
 	model = "SmartRG SDG X73 Plus NAND";
