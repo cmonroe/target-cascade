@@ -169,7 +169,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return 0;
  }
  
-@@ -1876,21 +1895,30 @@ mtk_wed_reset_dma(struct mtk_wed_device
+@@ -1886,21 +1905,30 @@ mtk_wed_reset_dma(struct mtk_wed_device
  
  	/* 3. reset WED WPDMA tx */
  	wed_clr(dev, MTK_WED_CTRL, MTK_WED_CTRL_WED_TX_FREE_AGENT_EN);

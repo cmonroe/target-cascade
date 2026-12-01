@@ -52,7 +52,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	n_pages = dev->tx_buf_ring.size / MTK_WED_BUF_PER_PAGE;
  
  	page_list = kcalloc(n_pages, sizeof(*page_list), GFP_KERNEL);
-@@ -1582,7 +1595,7 @@ mtk_wed_hw_init(struct mtk_wed_device *d
+@@ -1594,7 +1607,7 @@ mtk_wed_hw_init(struct mtk_wed_device *d
  			MTK_WED_TX_TKID_CTRL_FREE_FORMAT);
  
  		wed_w32(dev, MTK_WED_TX_BM_INIT_PTR,
@@ -61,7 +61,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			MTK_WED_TX_BM_INIT_SW_TAIL_IDX);
  	}
  
-@@ -2603,6 +2616,10 @@ mtk_wed_attach(struct mtk_wed_device *de
+@@ -2613,6 +2626,10 @@ mtk_wed_attach(struct mtk_wed_device *de
  			goto out;
  	}
  

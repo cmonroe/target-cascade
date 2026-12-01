@@ -35,7 +35,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  			       unsigned long flags,
 --- a/net/dsa/user.c
 +++ b/net/dsa/user.c
-@@ -3165,12 +3165,15 @@ dsa_prevent_bridging_8021q_upper(struct
+@@ -3180,12 +3180,15 @@ dsa_prevent_bridging_8021q_upper(struct
  		return NOTIFY_DONE;
  
  	/* Deny enslaving a VLAN device into a VLAN-aware bridge */

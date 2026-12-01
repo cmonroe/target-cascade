@@ -35,7 +35,7 @@ another key stays until it ages out.
 
 --- a/drivers/net/dsa/mt7530.c
 +++ b/drivers/net/dsa/mt7530.c
-@@ -3592,6 +3592,53 @@ static int mt7988_setup(struct dsa_switc
+@@ -3614,6 +3614,53 @@ static int mt7988_setup(struct dsa_switc
  	return mt7531_setup_common(ds);
  }
  
@@ -89,7 +89,7 @@ another key stays until it ages out.
  const struct dsa_switch_ops mt7530_switch_ops = {
  	.get_tag_protocol	= mtk_get_tag_protocol,
  	.setup			= mt753x_setup,
-@@ -3617,6 +3664,7 @@ const struct dsa_switch_ops mt7530_switc
+@@ -3639,6 +3686,7 @@ const struct dsa_switch_ops mt7530_switc
  	.port_fdb_add		= mt7530_port_fdb_add,
  	.port_fdb_del		= mt7530_port_fdb_del,
  	.port_fdb_dump		= mt7530_port_fdb_dump,

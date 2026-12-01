@@ -13,7 +13,7 @@ multicast by the flood settings of its ports.
 
 --- a/drivers/net/dsa/mt7530.c
 +++ b/drivers/net/dsa/mt7530.c
-@@ -1876,6 +1876,7 @@ err:
+@@ -1892,6 +1892,7 @@ err:
  	return 0;
  }
  
@@ -21,7 +21,7 @@ multicast by the flood settings of its ports.
  static int
  mt7530_port_mdb_add(struct dsa_switch *ds, int port,
  		    const struct switchdev_obj_port_mdb *mdb,
-@@ -1930,6 +1931,7 @@ mt7530_port_mdb_del(struct dsa_switch *d
+@@ -1946,6 +1947,7 @@ mt7530_port_mdb_del(struct dsa_switch *d
  
  	return ret;
  }
@@ -29,7 +29,7 @@ multicast by the flood settings of its ports.
  
  static int
  mt7530_port_vlan_filtering(struct dsa_switch *ds, int port, bool vlan_filtering,
-@@ -3523,8 +3525,8 @@ const struct dsa_switch_ops mt7530_switc
+@@ -3545,8 +3547,8 @@ const struct dsa_switch_ops mt7530_switc
  	.port_fdb_add		= mt7530_port_fdb_add,
  	.port_fdb_del		= mt7530_port_fdb_del,
  	.port_fdb_dump		= mt7530_port_fdb_dump,

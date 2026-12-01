@@ -180,7 +180,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  }
  
  static void mtk_hw_reset(struct mtk_eth *eth)
-@@ -6095,6 +6199,13 @@ static int mtk_probe(struct platform_dev
+@@ -6096,6 +6200,13 @@ static int mtk_probe(struct platform_dev
  	spin_lock_init(&eth->rx_irq_lock);
  	spin_lock_init(&eth->dim_lock);
  	mutex_init(&eth->qdma_page_lock);

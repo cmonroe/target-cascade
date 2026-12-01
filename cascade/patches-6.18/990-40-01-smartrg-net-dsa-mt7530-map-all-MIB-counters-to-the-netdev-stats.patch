@@ -126,7 +126,7 @@ Signed-off-by: Tim Hayes <tim.hayes@smartrg.com>
  };
  
  static void
-@@ -894,45 +972,21 @@ static void mt7530_get_rmon_stats(struct
+@@ -910,45 +988,21 @@ static void mt7530_get_rmon_stats(struct
  static void mt7530_read_port_stats64(struct mt7530_priv *priv, int port,
  				     struct rtnl_link_stats64 *storage)
  {

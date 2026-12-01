@@ -108,7 +108,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (set_state)
  		__mtk_foe_entry_unbind(ppe, entry);
  	entry->hash = 0xffff;
-@@ -1054,7 +1127,16 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+@@ -1068,7 +1141,16 @@ void __mtk_ppe_check_skb(struct mtk_ppe
  	hlist_for_each_entry_safe(entry, n, head, list) {
  		if (found ||
  		    !mtk_flow_entry_match(ppe->eth, entry, &foe, entry_len)) {

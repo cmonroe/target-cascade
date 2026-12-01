@@ -47,13 +47,13 @@ Signed-off-by: Rex Lu <rex.lu@mediatek.com>
 Co-developed-by: Oskar Maroszek <oskar.maroszek@adtran.com>
 Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
 ---
- drivers/net/ethernet/mediatek/mtk_wed.c      |  847 ++++++++++++-----
+ drivers/net/ethernet/mediatek/mtk_wed.c      |  846 ++++++++++++-----
  drivers/net/ethernet/mediatek/mtk_wed.h      |   17 
  drivers/net/ethernet/mediatek/mtk_wed_mcu.c  |    2 
  drivers/net/ethernet/mediatek/mtk_wed_regs.h |   51 -
  drivers/net/ethernet/mediatek/mtk_wed_wo.c   |    6 
  include/linux/soc/mediatek/mtk_wed.h         |   59 +
- 6 files changed, 723 insertions(+), 259 deletions(-)
+ 6 files changed, 725 insertions(+), 256 deletions(-)
 
 --- a/drivers/net/ethernet/mediatek/mtk_wed.c
 +++ b/drivers/net/ethernet/mediatek/mtk_wed.c
@@ -202,23 +202,25 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  }
  
  static int
-@@ -814,8 +845,14 @@ mtk_wed_hwrro_buffer_alloc(struct mtk_we
+@@ -814,7 +845,16 @@ mtk_wed_hwrro_buffer_alloc(struct mtk_we
  	dma_addr_t desc_phys;
  	int i, page_idx = 0;
  
--	if (!dev->wlan.hw_rro)
+-	if (!dev->wlan.hw_rro || dev->hw_rro.desc)
 +	switch (dev->wlan.hw_rro) {
 +	case MTK_WED_HWRRO_V3:
 +		break;
 +	case MTK_WED_HWRRO_DISABLE:
 +	case MTK_WED_HWRRO_V3_1:
 +	default:
- 		return 0;
++		return 0;
 +	}
++
++	if (dev->hw_rro.desc)
+ 		return 0;
  
  	page_list = kcalloc(n_pages, sizeof(*page_list), GFP_KERNEL);
- 	if (!page_list)
-@@ -896,8 +933,14 @@ mtk_wed_hwrro_free_buffer(struct mtk_wed
+@@ -904,8 +944,14 @@ mtk_wed_hwrro_free_buffer(struct mtk_wed
  	struct mtk_wed_bm_desc *desc = dev->hw_rro.desc;
  	int i, page_idx = 0;
  
@@ -234,7 +236,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
  	if (!page_list)
  		return;
-@@ -945,11 +988,22 @@ mtk_wed_hwrro_init(struct mtk_wed_device
+@@ -956,11 +1002,22 @@ mtk_wed_hwrro_init(struct mtk_wed_device
  	if (!mtk_wed_get_rx_capa(dev) || !dev->wlan.hw_rro)
  		return;
  
@@ -257,7 +259,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	wed_w32(dev, MTK_WED_RRO_PG_BM_INIT_PTR,
  		MTK_WED_RRO_PG_BM_INIT_SW_TAIL_IDX |
  		FIELD_PREP(MTK_WED_RRO_PG_BM_SW_TAIL_IDX,
-@@ -965,10 +1019,17 @@ mtk_wed_rx_buffer_hw_init(struct mtk_wed
+@@ -976,10 +1033,17 @@ mtk_wed_rx_buffer_hw_init(struct mtk_wed
  	wed_w32(dev, MTK_WED_RX_BM_RX_DMAD,
  		FIELD_PREP(MTK_WED_RX_BM_RX_DMAD_SDL0, dev->wlan.rx_size));
  	wed_w32(dev, MTK_WED_RX_BM_BASE, dev->rx_buf_ring.desc_phys);
@@ -277,7 +279,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	wed_set(dev, MTK_WED_CTRL, MTK_WED_CTRL_WED_RX_BM_EN);
  
  	mtk_wed_hwrro_init(dev);
-@@ -1016,18 +1077,18 @@ mtk_wed_set_ext_int(struct mtk_wed_devic
+@@ -1027,18 +1091,18 @@ mtk_wed_set_ext_int(struct mtk_wed_devic
  	u32 mask = MTK_WED_EXT_INT_STATUS_ERROR_MASK;
  
  	switch (dev->hw->version) {
@@ -301,7 +303,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		break;
  	default:
  		break;
-@@ -1103,12 +1164,13 @@ mtk_wed_dma_disable(struct mtk_wed_devic
+@@ -1114,12 +1178,13 @@ mtk_wed_dma_disable(struct mtk_wed_devic
  		wdma_clr(dev, MTK_WDMA_GLO_CFG,
  			 MTK_WDMA_GLO_CFG_RX_INFO3_PRERES);
  	} else {
@@ -321,7 +323,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		wed_clr(dev, MTK_WED_WDMA_GLO_CFG,
  			MTK_WED_WDMA_GLO_CFG_TX_DDONE_CHK);
  
-@@ -1213,11 +1275,9 @@ __mtk_wed_detach(struct mtk_wed_device *
+@@ -1224,11 +1289,9 @@ __mtk_wed_detach(struct mtk_wed_device *
  	mtk_wed_free_tx_rings(dev);
  
  	if (mtk_wed_get_rx_capa(dev)) {
@@ -335,7 +337,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	}
  
  	if (dev->wlan.bus_type == MTK_WED_BUS_PCIE) {
-@@ -1288,12 +1348,16 @@ mtk_wed_bus_init(struct mtk_wed_device *
+@@ -1299,12 +1362,16 @@ mtk_wed_bus_init(struct mtk_wed_device *
  			wed_w32(dev, MTK_WED_PCIE_CFG_BASE,
  				dev->hw->pcie_base | 0xc04);
  			wed_w32(dev, MTK_WED_PCIE_INT_TRIGGER, BIT(8));
@@ -352,7 +354,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		}
  
  		wed_w32(dev, MTK_WED_PCIE_INT_CTRL,
-@@ -1318,6 +1382,58 @@ mtk_wed_bus_init(struct mtk_wed_device *
+@@ -1329,6 +1396,58 @@ mtk_wed_bus_init(struct mtk_wed_device *
  }
  
  static void
@@ -411,7 +413,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  mtk_wed_set_wpdma(struct mtk_wed_device *dev)
  {
  	int i;
-@@ -1331,16 +1447,23 @@ mtk_wed_set_wpdma(struct mtk_wed_device
+@@ -1342,16 +1461,23 @@ mtk_wed_set_wpdma(struct mtk_wed_device
  
  	wed_w32(dev, MTK_WED_WPDMA_CFG_BASE, dev->wlan.wpdma_int);
  	wed_w32(dev, MTK_WED_WPDMA_CFG_INT_MASK, dev->wlan.wpdma_mask);
@@ -439,7 +441,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		wed_w32(dev, dev->hw->soc->regmap.wpdma_rx_ring[1],
  			dev->wlan.wpdma_rx[1]);
  
-@@ -1370,7 +1493,8 @@ mtk_wed_hw_init_early(struct mtk_wed_dev
+@@ -1381,7 +1507,8 @@ mtk_wed_hw_init_early(struct mtk_wed_dev
  		set |= MTK_WED_WDMA_GLO_CFG_DYNAMIC_SKIP_DMAD_PREP |
  		       MTK_WED_WDMA_GLO_CFG_IDLE_DMAD_SUPPLY;
  	}
@@ -449,7 +451,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
  	if (mtk_wed_is_v1(dev->hw)) {
  		u32 offset = dev->hw->index ? 0x04000400 : 0;
-@@ -1399,6 +1523,13 @@ mtk_wed_hw_init_early(struct mtk_wed_dev
+@@ -1410,6 +1537,13 @@ mtk_wed_hw_init_early(struct mtk_wed_dev
  			FIELD_PREP(MTK_WED_WDMA_OFST1_RX_CTRL,
  				   MTK_WDMA_RING_RX(0)));
  	}
@@ -463,7 +465,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  }
  
  static int
-@@ -1585,6 +1716,16 @@ mtk_wed_hw_init(struct mtk_wed_device *d
+@@ -1596,6 +1730,16 @@ mtk_wed_hw_init(struct mtk_wed_device *d
  				   dev->tx_buf_ring.size / 128) |
  			FIELD_PREP(MTK_WED_TX_TKID_CTRL_RSV_GRP_NUM,
  				   dev->tx_buf_ring.size / 128));
@@ -480,7 +482,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	}
  
  	wed_w32(dev, dev->hw->soc->regmap.tx_bm_tkid,
-@@ -1594,7 +1735,7 @@ mtk_wed_hw_init(struct mtk_wed_device *d
+@@ -1605,7 +1749,7 @@ mtk_wed_hw_init(struct mtk_wed_device *d
  
  	mtk_wed_reset(dev, MTK_WED_RESET_TX_BM);
  
@@ -489,7 +491,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		/* switch to new bm architecture */
  		wed_clr(dev, MTK_WED_TX_BM_CTRL,
  			MTK_WED_TX_BM_CTRL_LEGACY_EN);
-@@ -1612,6 +1753,13 @@ mtk_wed_hw_init(struct mtk_wed_device *d
+@@ -1623,6 +1767,13 @@ mtk_wed_hw_init(struct mtk_wed_device *d
  		wed_w32(dev, MTK_WED_TX_BM_INIT_PTR,
  			dev->tx_buf_ring.npkt |
  			MTK_WED_TX_BM_INIT_SW_TAIL_IDX);
@@ -503,7 +505,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	}
  
  	if (mtk_wed_is_v1(dev->hw)) {
-@@ -1620,33 +1768,40 @@ mtk_wed_hw_init(struct mtk_wed_device *d
+@@ -1631,33 +1782,40 @@ mtk_wed_hw_init(struct mtk_wed_device *d
  			MTK_WED_CTRL_WED_TX_FREE_AGENT_EN);
  	} else if (mtk_wed_get_rx_capa(dev)) {
  		/* rx hw init */
@@ -566,7 +568,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	wed_clr(dev, MTK_WED_TX_BM_CTRL, MTK_WED_TX_BM_CTRL_PAUSE);
  	if (!mtk_wed_is_v1(dev->hw))
  		wed_clr(dev, MTK_WED_TX_TKID_CTRL, MTK_WED_TX_TKID_CTRL_PAUSE);
-@@ -1679,80 +1834,108 @@ mtk_wed_rx_reset(struct mtk_wed_device *
+@@ -1690,80 +1848,108 @@ mtk_wed_rx_reset(struct mtk_wed_device *
  	u8 val = MTK_WED_WO_STATE_SER_RESET;
  	int i, ret;
  
@@ -732,7 +734,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		/* rro data drv reset */
  		wed_w32(dev, MTK_WED_RRO_RX_D_CFG(2),
  			MTK_WED_RRO_RX_D_DRV_CLR);
-@@ -1764,7 +1947,7 @@ mtk_wed_rx_reset(struct mtk_wed_device *
+@@ -1775,7 +1961,7 @@ mtk_wed_rx_reset(struct mtk_wed_device *
  	wed_clr(dev, MTK_WED_CTRL, MTK_WED_CTRL_RX_ROUTE_QM_EN);
  	ret = mtk_wed_poll_busy(dev, MTK_WED_CTRL,
  				MTK_WED_CTRL_RX_ROUTE_QM_BUSY);
@@ -741,7 +743,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		mtk_wed_reset(dev, MTK_WED_RESET_RX_ROUTE_QM);
  	} else if (mtk_wed_is_v3_or_greater(dev->hw)) {
  		wed_set(dev, MTK_WED_RTQM_RST, BIT(0));
-@@ -1791,7 +1974,7 @@ mtk_wed_rx_reset(struct mtk_wed_device *
+@@ -1802,7 +1988,7 @@ mtk_wed_rx_reset(struct mtk_wed_device *
  	ret = mtk_wed_poll_busy(dev, MTK_WED_GLO_CFG,
  				MTK_WED_GLO_CFG_RX_DMA_BUSY);
  	wed_clr(dev, MTK_WED_GLO_CFG, MTK_WED_GLO_CFG_RX_DMA_EN);
@@ -750,7 +752,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		mtk_wed_reset(dev, MTK_WED_RESET_WED_RX_DMA);
  	} else {
  		wed_set(dev, MTK_WED_RESET_IDX,
-@@ -1805,22 +1988,22 @@ mtk_wed_rx_reset(struct mtk_wed_device *
+@@ -1816,19 +2002,21 @@ mtk_wed_rx_reset(struct mtk_wed_device *
  			  MTK_WED_CTRL_WED_RX_BM_BUSY);
  	mtk_wed_reset(dev, MTK_WED_RESET_RX_BM);
  
@@ -769,22 +771,18 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
 -	ret = mtk_wed_mcu_send_msg(wo, MTK_WED_MODULE_ID_WO,
 -				   MTK_WED_WO_CMD_CHANGE_STATE, &val,
 -				   sizeof(val), true);
--	if (ret)
--		return ret;
--
++	ret = 0;
 +	if (dev->hw->soc->wo_support) {
 +		/* wo change to enable state */
 +		val = MTK_WED_WO_STATE_ENABLE;
 +		ret = mtk_wed_mcu_send_msg(wo, MTK_WED_MODULE_ID_WO,
 +					   MTK_WED_WO_CMD_CHANGE_STATE, &val,
 +					   sizeof(val), true);
-+		if (ret)
-+			return ret;
 +	}
+ 
  	/* wed_rx_ring_reset */
  	for (i = 0; i < ARRAY_SIZE(dev->rx_ring); i++) {
- 		if (!dev->rx_ring[i].desc)
-@@ -1835,33 +2018,11 @@ mtk_wed_rx_reset(struct mtk_wed_device *
+@@ -1844,33 +2032,11 @@ mtk_wed_rx_reset(struct mtk_wed_device *
  }
  
  static void
@@ -794,7 +792,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	bool busy = false;
  	u32 val;
 -	int i;
--
+ 
 -	for (i = 0; i < ARRAY_SIZE(dev->tx_ring); i++) {
 -		if (!dev->tx_ring[i].desc)
 -			continue;
@@ -802,7 +800,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
 -		mtk_wed_ring_reset(&dev->tx_ring[i], MTK_WED_TX_RING_SIZE,
 -				   true);
 -	}
- 
+-
 -	/* 1. reset WED tx DMA */
 -	wed_clr(dev, MTK_WED_GLO_CFG, MTK_WED_GLO_CFG_TX_DMA_EN);
 -	busy = mtk_wed_poll_busy(dev, MTK_WED_GLO_CFG,
@@ -819,7 +817,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	busy = !!mtk_wdma_rx_reset(dev);
  	if (mtk_wed_is_v3_or_greater(dev->hw)) {
  		val = MTK_WED_WDMA_GLO_CFG_RX_DIS_FSM_AUTO_IDLE |
-@@ -1884,7 +2045,7 @@ mtk_wed_reset_dma(struct mtk_wed_device
+@@ -1893,7 +2059,7 @@ mtk_wed_reset_dma(struct mtk_wed_device
  		mtk_wed_reset(dev, MTK_WED_RESET_WDMA_INT_AGENT);
  		mtk_wed_reset(dev, MTK_WED_RESET_WDMA_RX_DRV);
  	} else {
@@ -828,7 +826,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  			/* 1.a. disable prefetch HW */
  			wed_clr(dev, MTK_WED_WDMA_RX_PREF_CFG,
  				MTK_WED_WDMA_RX_PREF_EN);
-@@ -1920,6 +2081,133 @@ mtk_wed_reset_dma(struct mtk_wed_device
+@@ -1929,6 +2095,133 @@ mtk_wed_reset_dma(struct mtk_wed_device
  		wed_clr(dev, MTK_WED_WDMA_GLO_CFG,
  			MTK_WED_WDMA_GLO_CFG_RST_INIT_COMPLETE);
  	}
@@ -962,7 +960,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
  	/* 3. reset WED WPDMA tx */
  	wed_clr(dev, MTK_WED_CTRL, MTK_WED_CTRL_WED_TX_FREE_AGENT_EN);
-@@ -1949,33 +2237,13 @@ mtk_wed_reset_dma(struct mtk_wed_device
+@@ -1958,33 +2251,13 @@ mtk_wed_reset_dma(struct mtk_wed_device
  		mtk_wed_tx_buffer_fill(dev);
  
  	/* 4. reset WED WPDMA tx */
@@ -998,7 +996,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		wed_w32(dev, MTK_WED_RESET_IDX, MTK_WED_RESET_WPDMA_IDX_RX);
  		wed_w32(dev, MTK_WED_RESET_IDX, 0);
  	}
-@@ -1983,7 +2251,14 @@ mtk_wed_reset_dma(struct mtk_wed_device
+@@ -1992,7 +2265,14 @@ mtk_wed_reset_dma(struct mtk_wed_device
  	if (mtk_wed_is_v3_or_greater(dev->hw)) {
  		/* reset amsdu engine */
  		wed_clr(dev, MTK_WED_CTRL, MTK_WED_CTRL_TX_AMSDU_EN);
@@ -1013,7 +1011,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	}
  
  	if (mtk_wed_get_rx_capa(dev))
-@@ -2187,15 +2462,23 @@ mtk_wed_configure_irq(struct mtk_wed_dev
+@@ -2196,15 +2476,23 @@ mtk_wed_configure_irq(struct mtk_wed_dev
  				   dev->wlan.txfree_tbit));
  
  		if (mtk_wed_get_rx_capa(dev)) {
@@ -1046,7 +1044,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
  			wdma_mask |= FIELD_PREP(MTK_WDMA_INT_MASK_TX_DONE,
  						GENMASK(1, 0));
-@@ -2258,16 +2541,26 @@ mtk_wed_dma_enable(struct mtk_wed_device
+@@ -2267,16 +2555,26 @@ mtk_wed_dma_enable(struct mtk_wed_device
  		return;
  	}
  
@@ -1081,7 +1079,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		wed_set(dev, MTK_WED_WDMA_RX_PREF_CFG, MTK_WED_WDMA_RX_PREF_EN);
  
  		wed_set(dev, MTK_WED_WPDMA_GLO_CFG,
-@@ -2291,18 +2584,21 @@ mtk_wed_dma_enable(struct mtk_wed_device
+@@ -2300,18 +2598,21 @@ mtk_wed_dma_enable(struct mtk_wed_device
  		MTK_WED_WDMA_GLO_CFG_TX_DRV_EN |
  		MTK_WED_WDMA_GLO_CFG_TX_DDONE_CHK);
  
@@ -1109,7 +1107,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		wed_set(dev, MTK_WED_RRO_RX_D_CFG(2), MTK_WED_RRO_RX_D_DRV_EN);
  		wdma_set(dev, MTK_WDMA_PREF_TX_CFG, MTK_WDMA_PREF_TX_CFG_PREF_EN);
  		wdma_set(dev, MTK_WDMA_WRBK_TX_CFG, MTK_WDMA_WRBK_TX_CFG_WRBK_EN);
-@@ -2315,7 +2611,7 @@ mtk_wed_dma_enable(struct mtk_wed_device
+@@ -2324,7 +2625,7 @@ mtk_wed_dma_enable(struct mtk_wed_device
  		if (!(ring->flags & MTK_WED_RING_CONFIGURED))
  			continue; /* queue is not configured by mt76 */
  
@@ -1118,7 +1116,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  			dev_err(dev->hw->dev,
  				"rx_ring(%d) dma enable failed\n", i);
  			continue;
-@@ -2342,14 +2638,19 @@ mtk_wed_start_hw_rro(struct mtk_wed_devi
+@@ -2351,14 +2652,19 @@ mtk_wed_start_hw_rro(struct mtk_wed_devi
  		return;
  
  	if (reset) {
@@ -1143,7 +1141,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
  	wed_w32(dev, MTK_WED_WPDMA_INT_CTRL_RRO_RX,
  		MTK_WED_WPDMA_INT_CTRL_RRO_RX0_EN |
-@@ -2361,25 +2662,37 @@ mtk_wed_start_hw_rro(struct mtk_wed_devi
+@@ -2370,25 +2676,37 @@ mtk_wed_start_hw_rro(struct mtk_wed_devi
  		FIELD_PREP(MTK_WED_WPDMA_INT_CTRL_RRO_RX1_DONE_TRIG,
  			   dev->wlan.rro_rx_tbit[1]));
  
@@ -1196,7 +1194,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
  	for (i = 0; i < MTK_WED_RX_QUEUES; i++) {
  		struct mtk_wed_ring *ring = &dev->rx_rro_ring[i];
-@@ -2395,6 +2708,8 @@ mtk_wed_start_hw_rro(struct mtk_wed_devi
+@@ -2404,6 +2722,8 @@ mtk_wed_start_hw_rro(struct mtk_wed_devi
  	for (i = 0; i < MTK_WED_RX_PAGE_QUEUES; i++) {
  		struct mtk_wed_ring *ring = &dev->rx_page_ring[i];
  
@@ -1205,7 +1203,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		if (!(ring->flags & MTK_WED_RING_CONFIGURED))
  			continue;
  
-@@ -2496,6 +2811,21 @@ mtk_wed_ind_rx_ring_setup(struct mtk_wed
+@@ -2505,6 +2825,21 @@ mtk_wed_ind_rx_ring_setup(struct mtk_wed
  }
  
  static void
@@ -1227,7 +1225,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  mtk_wed_start(struct mtk_wed_device *dev, u32 irq_mask)
  {
  	int i;
-@@ -2547,7 +2877,7 @@ mtk_wed_start(struct mtk_wed_device *dev
+@@ -2554,7 +2889,7 @@ mtk_wed_start(struct mtk_wed_device *dev
  
  		val |= BIT(0) | (BIT(1) * !!dev->hw->index);
  		regmap_write(dev->hw->mirror, dev->hw->index * 4, val);
@@ -1236,7 +1234,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		/* driver set mid ready and only once */
  		wed_w32(dev, MTK_WED_EXT_INT_MASK1,
  			MTK_WED_EXT_INT_STATUS_WPDMA_MID_RDY);
-@@ -2557,7 +2887,7 @@ mtk_wed_start(struct mtk_wed_device *dev
+@@ -2564,7 +2899,7 @@ mtk_wed_start(struct mtk_wed_device *dev
  		wed_r32(dev, MTK_WED_EXT_INT_MASK1);
  		wed_r32(dev, MTK_WED_EXT_INT_MASK2);
  
@@ -1245,7 +1243,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  			wed_w32(dev, MTK_WED_EXT_INT_MASK3,
  				MTK_WED_EXT_INT_STATUS_WPDMA_MID_RDY);
  			wed_r32(dev, MTK_WED_EXT_INT_MASK3);
-@@ -2607,9 +2937,6 @@ mtk_wed_attach(struct mtk_wed_device *de
+@@ -2614,9 +2949,6 @@ mtk_wed_attach(struct mtk_wed_device *de
  	device = dev->wlan.bus_type == MTK_WED_BUS_PCIE
  		? &dev->wlan.pci_dev->dev
  		: &dev->wlan.platform_dev->dev;
@@ -1255,7 +1253,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	dev->hw = hw;
  	dev->dev = hw->dev;
  	dev->irq = hw->irq;
-@@ -2625,6 +2952,17 @@ mtk_wed_attach(struct mtk_wed_device *de
+@@ -2632,6 +2964,17 @@ mtk_wed_attach(struct mtk_wed_device *de
  	    of_dma_is_coherent(hw->eth->dev->of_node))
  		mtk_eth_set_dma_device(hw->eth, hw->dev);
  
@@ -1273,7 +1271,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	ret = mtk_wed_tx_buffer_alloc(dev);
  	if (ret)
  		goto out;
-@@ -2633,7 +2971,7 @@ mtk_wed_attach(struct mtk_wed_device *de
+@@ -2640,7 +2983,7 @@ mtk_wed_attach(struct mtk_wed_device *de
  	if (ret)
  		goto out;
  
@@ -1282,7 +1280,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		ret = mtk_wed_rro_alloc(dev);
  		if (ret)
  			goto out;
-@@ -2647,8 +2985,6 @@ mtk_wed_attach(struct mtk_wed_device *de
+@@ -2654,8 +2997,6 @@ mtk_wed_attach(struct mtk_wed_device *de
  	if (mtk_wed_is_v1(hw))
  		regmap_update_bits(hw->hifsys, HIFSYS_DMA_AG_MAP,
  				   BIT(hw->index), 0);
@@ -1291,7 +1289,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  
  	if (mtk_wed_get_rx_capa(dev))
  		ret = mtk_wed_wo_init(hw);
-@@ -2772,6 +3108,8 @@ mtk_wed_rx_ring_setup(struct mtk_wed_dev
+@@ -2779,6 +3120,8 @@ mtk_wed_rx_ring_setup(struct mtk_wed_dev
  	ring->wpdma = regs;
  	ring->flags |= MTK_WED_RING_CONFIGURED;
  
@@ -1300,7 +1298,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	/* WPDMA ->  WED */
  	wpdma_rx_w32(dev, idx, MTK_WED_RING_OFS_BASE, ring->desc_phys);
  	wpdma_rx_w32(dev, idx, MTK_WED_RING_OFS_COUNT, MTK_WED_RX_RING_SIZE);
-@@ -2790,8 +3128,7 @@ mtk_wed_irq_get(struct mtk_wed_device *d
+@@ -2797,8 +3140,7 @@ mtk_wed_irq_get(struct mtk_wed_device *d
  	u32 val, ext_mask;
  
  	if (mtk_wed_is_v3_or_greater(dev->hw))
@@ -1310,7 +1308,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  	else
  		ext_mask = MTK_WED_EXT_INT_STATUS_ERROR_MASK;
  
-@@ -2965,6 +3302,20 @@ mtk_wed_setup_tc(struct mtk_wed_device *
+@@ -2972,6 +3314,20 @@ mtk_wed_setup_tc(struct mtk_wed_device *
  	}
  }
  
@@ -1331,7 +1329,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  void mtk_wed_add_hw(struct device_node *np, struct mtk_eth *eth,
  		    void __iomem *wdma, phys_addr_t wdma_phy,
  		    int index)
-@@ -2985,11 +3336,13 @@ void mtk_wed_add_hw(struct device_node *
+@@ -2992,11 +3348,13 @@ void mtk_wed_add_hw(struct device_node *
  		.irq_set_mask = mtk_wed_irq_set_mask,
  		.detach = mtk_wed_detach,
  		.ppe_check = mtk_wed_ppe_check,
@@ -1345,7 +1343,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		.flow_flush = mtk_wed_flow_flush,
  		.flow_idle = mtk_wed_flow_idle,
  	};
-@@ -3033,14 +3386,17 @@ void mtk_wed_add_hw(struct device_node *
+@@ -3040,14 +3398,17 @@ void mtk_wed_add_hw(struct device_node *
  	hw->wdma = wdma;
  	hw->index = index;
  	hw->irq = irq;
@@ -1366,7 +1364,7 @@ Signed-off-by: Oskar Maroszek <oskar.maroszek@adtran.com>
  		break;
  	default:
  	case 1:
-@@ -3048,6 +3404,7 @@ void mtk_wed_add_hw(struct device_node *
+@@ -3055,6 +3416,7 @@ void mtk_wed_add_hw(struct device_node *
  				"mediatek,pcie-mirror");
  		hw->hifsys = syscon_regmap_lookup_by_phandle(eth_np,
  				"mediatek,hifsys");

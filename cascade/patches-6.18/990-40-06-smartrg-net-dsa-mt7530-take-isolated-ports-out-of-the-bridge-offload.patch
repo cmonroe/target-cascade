@@ -12,7 +12,7 @@ passes the CPU. This covers the en7581 switch too.
 
 --- a/drivers/net/dsa/mt7530.c
 +++ b/drivers/net/dsa/mt7530.c
-@@ -3427,9 +3427,13 @@ static int
+@@ -3449,9 +3449,13 @@ static int
  mt753x_setup(struct dsa_switch *ds)
  {
  	struct mt7530_priv *priv = ds->priv;

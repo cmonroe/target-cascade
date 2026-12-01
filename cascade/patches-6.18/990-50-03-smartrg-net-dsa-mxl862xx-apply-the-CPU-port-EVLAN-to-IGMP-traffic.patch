@@ -19,7 +19,7 @@ match only the management VID.
 
 --- a/drivers/net/dsa/mxl862xx/mxl862xx.c
 +++ b/drivers/net/dsa/mxl862xx/mxl862xx.c
-@@ -641,6 +641,12 @@ static void mxl862xx_tag_8021q_disable_c
+@@ -643,6 +643,12 @@ static void mxl862xx_tag_8021q_disable_c
   * pipeline evaluates Bridge Port EVLAN first, then CTP EVLAN; the
   * bridge port reassignment treatment used by tag_8021q only works
   * reliably from the CTP level.
@@ -32,7 +32,7 @@ match only the management VID.
   */
  static int mxl862xx_set_cpu_ctp_ingress_evlan(struct dsa_switch *ds, int cpu)
  {
-@@ -649,9 +655,12 @@ static int mxl862xx_set_cpu_ctp_ingress_
+@@ -651,9 +657,12 @@ static int mxl862xx_set_cpu_ctp_ingress_
  	struct mxl862xx_ctp_port_config ctp = {};
  
  	ctp.logical_port_id = cpu;

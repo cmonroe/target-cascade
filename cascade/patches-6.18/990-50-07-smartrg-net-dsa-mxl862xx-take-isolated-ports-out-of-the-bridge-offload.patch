@@ -12,7 +12,7 @@ passes the CPU.
 
 --- a/drivers/net/dsa/mxl862xx/mxl862xx.c
 +++ b/drivers/net/dsa/mxl862xx/mxl862xx.c
-@@ -4650,6 +4650,7 @@ static int mxl862xx_probe(struct mdio_de
+@@ -4670,6 +4670,7 @@ static int mxl862xx_probe(struct mdio_de
  	ds->phylink_mac_ops = &mxl862xx_phylink_mac_ops;
  	ds->num_ports = MXL862XX_MAX_PORTS;
  	ds->assisted_learning_on_cpu_port = true;

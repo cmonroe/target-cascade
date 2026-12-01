@@ -16,7 +16,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -6330,6 +6330,7 @@ static int mtk_probe(struct platform_dev
+@@ -6331,6 +6331,7 @@ static int mtk_probe(struct platform_dev
  		}
  
  		mtk_eth_dbg_init(eth);
@@ -26,7 +26,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	/* we run 2 devices on the same DMA ring so we need a dummy device
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
-@@ -1330,6 +1330,7 @@ struct mtk_ppe *mtk_ppe_init(struct mtk_
+@@ -1362,6 +1362,7 @@ struct mtk_ppe *mtk_ppe_init(struct mtk_
  	ppe->eth = eth;
  	ppe->dev = dev;
  	ppe->version = eth->soc->offload_version;
@@ -34,7 +34,7 @@ Signed-off-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
  	ppe->accounting = accounting;
  
  	foe = dmam_alloc_coherent(ppe->dev,
-@@ -1365,8 +1366,6 @@ struct mtk_ppe *mtk_ppe_init(struct mtk_
+@@ -1397,8 +1398,6 @@ struct mtk_ppe *mtk_ppe_init(struct mtk_
  		ppe->acct_table = acct;
  	}
  

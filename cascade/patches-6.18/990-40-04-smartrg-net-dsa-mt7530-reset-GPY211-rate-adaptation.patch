@@ -18,7 +18,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/dsa/mt7530.c
 +++ b/drivers/net/dsa/mt7530.c
-@@ -990,6 +990,91 @@ static void mt7530_read_port_stats64(str
+@@ -1006,6 +1006,91 @@ static void mt7530_read_port_stats64(str
  	}
  }
  
@@ -110,7 +110,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static void mt7530_stats_refresh(struct mt7530_priv *priv)
  {
  	struct rtnl_link_stats64 stats = {};
-@@ -1000,6 +1085,8 @@ static void mt7530_stats_refresh(struct
+@@ -1016,6 +1101,8 @@ static void mt7530_stats_refresh(struct
  		port = dp->index;
  
  		mt7530_read_port_stats64(priv, port, &stats);

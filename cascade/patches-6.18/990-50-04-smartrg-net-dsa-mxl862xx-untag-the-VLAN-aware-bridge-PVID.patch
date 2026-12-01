@@ -14,7 +14,7 @@ and b53 do.
 ---
 --- a/drivers/net/dsa/mxl862xx/mxl862xx.c
 +++ b/drivers/net/dsa/mxl862xx/mxl862xx.c
-@@ -4586,6 +4586,7 @@ static int mxl862xx_probe(struct mdio_de
+@@ -4610,6 +4610,7 @@ static int mxl862xx_probe(struct mdio_de
  	ds->phylink_mac_ops = &mxl862xx_phylink_mac_ops;
  	ds->num_ports = MXL862XX_MAX_PORTS;
  	ds->assisted_learning_on_cpu_port = true;

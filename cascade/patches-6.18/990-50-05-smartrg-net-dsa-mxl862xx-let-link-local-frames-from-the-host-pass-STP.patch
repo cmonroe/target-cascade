@@ -16,7 +16,7 @@ without the rule, and a change to that mode at run time removes it.
 ---
 --- a/drivers/net/dsa/mxl862xx/mxl862xx.c
 +++ b/drivers/net/dsa/mxl862xx/mxl862xx.c
-@@ -745,6 +745,34 @@ static int mxl862xx_setup_link_local_tra
+@@ -747,6 +747,34 @@ static int mxl862xx_setup_link_local_tra
  	return mxl862xx_pce_rule_write(priv, &rule);
  }
  
@@ -51,7 +51,7 @@ without the rule, and a change to that mode at run time removes it.
  /* Install PCE rules that trap IGMP and MLD frames to the CPU port for
   * a single user port. PORTMAP_ALTERNATIVE overrides the bridge
   * forwarding portmap to the CPU port. bFidEnable points the bridge
-@@ -3252,6 +3280,17 @@ static int mxl862xx_change_tag_protocol(
+@@ -3282,6 +3310,17 @@ static int mxl862xx_change_tag_protocol(
  			}
  		}
  		dsa_switch_for_each_cpu_port(dp, ds) {
@@ -69,7 +69,7 @@ without the rule, and a change to that mode at run time removes it.
  			ret = mxl862xx_configure_sp_tag_proto(ds, dp->index,
  							      true);
  			if (ret)
-@@ -3301,6 +3340,22 @@ static int mxl862xx_change_tag_protocol(
+@@ -3331,6 +3370,22 @@ static int mxl862xx_change_tag_protocol(
  			mxl862xx_teardown_tag_8021q(ds);
  			goto err_restore;
  		}
@@ -92,7 +92,7 @@ without the rule, and a change to that mode at run time removes it.
  		break;
  
  	default:
-@@ -3366,8 +3421,13 @@ static int mxl862xx_port_setup(struct ds
+@@ -3386,8 +3441,13 @@ static int mxl862xx_port_setup(struct ds
  	if (ret)
  		return ret;
  

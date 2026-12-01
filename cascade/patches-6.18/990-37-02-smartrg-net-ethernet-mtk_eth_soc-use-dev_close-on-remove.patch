@@ -22,7 +22,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -6526,7 +6526,6 @@ err_destroy_sgmii:
+@@ -6527,7 +6527,6 @@ err_destroy_sgmii:
  static void mtk_remove(struct platform_device *pdev)
  {
  	struct mtk_eth *eth = platform_get_drvdata(pdev);
@@ -30,7 +30,7 @@ Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
  	int i;
  
  	mtk_release_all_muxes(eth);
-@@ -6534,13 +6533,12 @@ static void mtk_remove(struct platform_d
+@@ -6535,13 +6534,12 @@ static void mtk_remove(struct platform_d
  	mtk_eth_dbg_exit(eth);
  
  	/* stop all devices to make sure that dma is properly shut down */

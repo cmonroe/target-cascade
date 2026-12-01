@@ -167,7 +167,7 @@ the warning level.
  
  	// Hisense LXT-010S-H is a GPON ONT SFP (sold as LEOX LXT-010S-H) that
  	// can operate at 2500base-X, but reports 1000BASE-LX / 1300MBd in its
-@@ -748,6 +825,31 @@ static const struct sfp_quirk sfp_quirks
+@@ -752,6 +829,31 @@ static const struct sfp_quirk sfp_quirks
  	SFP_QUIRK_F("Turris", "RTSFP-10", sfp_fixup_rollball),
  	SFP_QUIRK_F("Turris", "RTSFP-10G", sfp_fixup_rollball),
  

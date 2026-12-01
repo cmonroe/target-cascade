@@ -45,7 +45,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	enable_tx_lpi = phydev->eee_cfg.tx_lpi_enabled && phydev->eee_active;
 --- a/drivers/net/phy/phy_device.c
 +++ b/drivers/net/phy/phy_device.c
-@@ -3553,6 +3553,7 @@ static int phy_probe(struct device *dev)
+@@ -3557,6 +3557,7 @@ static int phy_probe(struct device *dev)
  	int err = 0;
  
  	phydev->drv = phydrv;
@@ -53,7 +53,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/* Disable the interrupt if the PHY doesn't support it
  	 * but the interrupt is still a valid one
-@@ -3672,6 +3673,7 @@ static int phy_probe(struct device *dev)
+@@ -3676,6 +3677,7 @@ static int phy_probe(struct device *dev)
  out:
  	sfp_bus_del_upstream(phydev->sfp_bus);
  	phydev->sfp_bus = NULL;

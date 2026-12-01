@@ -26,7 +26,7 @@ Signed-off-by: Cezary Wilmanski <cezary.wilmanski@adtran.com>
  #include <linux/icmpv6.h>
  #include <linux/if_bridge.h>
  #include <linux/if_vlan.h>
-@@ -4591,6 +4592,11 @@ static int mxl862xx_probe(struct mdio_de
+@@ -4615,6 +4616,11 @@ static int mxl862xx_probe(struct mdio_de
  
  	dev_set_drvdata(dev, ds);
  
@@ -48,7 +48,7 @@ Signed-off-by: Cezary Wilmanski <cezary.wilmanski@adtran.com>
  #include <linux/mdio.h>
  #include <linux/mutex.h>
  #include <linux/workqueue.h>
-@@ -415,6 +416,7 @@ struct mxl862xx_fw_version {
+@@ -431,6 +432,7 @@ struct mxl862xx_fw_version {
  struct mxl862xx_priv {
  	struct dsa_switch *ds;
  	struct mdio_device *mdiodev;
@@ -66,8 +66,8 @@ Signed-off-by: Cezary Wilmanski <cezary.wilmanski@adtran.com>
 +#include <linux/gpio/consumer.h>
  #include <linux/iopoll.h>
  #include <linux/limits.h>
- #include <linux/unaligned.h>
-@@ -498,9 +500,15 @@ int mxl862xx_reset(struct mxl862xx_priv
+ #include <linux/sched.h>
+@@ -529,9 +531,15 @@ int mxl862xx_reset(struct mxl862xx_priv
  {
  	int ret;
  

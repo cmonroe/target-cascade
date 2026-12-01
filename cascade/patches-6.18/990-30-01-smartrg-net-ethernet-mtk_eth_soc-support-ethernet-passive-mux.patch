@@ -169,7 +169,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	return phylink_ethtool_set_eee(mac->phylink, eee);
  }
  
-@@ -5250,7 +5284,10 @@ static int mtk_fill_available_pcs(struct
+@@ -5251,7 +5285,10 @@ static int mtk_fill_available_pcs(struct
  	unsigned int sid;
  
  	if (mtk_is_netsys_v3_or_greater(eth)) {
@@ -181,7 +181,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  						available_pcs,
  						num_possible_pcs);
  	} else {
-@@ -5265,6 +5302,275 @@ static int mtk_fill_available_pcs(struct
+@@ -5266,6 +5303,275 @@ static int mtk_fill_available_pcs(struct
  	return 0;
  }
  
@@ -457,7 +457,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int mtk_add_mac(struct mtk_eth *eth, struct device_node *np)
  {
  	const struct phylink_mac_ops *mac_ops = &mtk_phylink_ops;
-@@ -5305,6 +5611,7 @@ static int mtk_add_mac(struct mtk_eth *e
+@@ -5306,6 +5612,7 @@ static int mtk_add_mac(struct mtk_eth *e
  	mac->id = id;
  	mac->hw = eth;
  	mac->of_node = np;
@@ -465,7 +465,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/*
  	 * Initialize the DSA user-port queue map to an identity mapping
-@@ -5620,7 +5927,7 @@ static int mtk_setup_legacy_sram(struct
+@@ -5621,7 +5928,7 @@ static int mtk_setup_legacy_sram(struct
  static int mtk_probe(struct platform_device *pdev)
  {
  	struct resource *res = NULL;
@@ -474,7 +474,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	struct mtk_eth *eth;
  	int err, i;
  
-@@ -5847,6 +6154,26 @@ static int mtk_probe(struct platform_dev
+@@ -5848,6 +6155,26 @@ static int mtk_probe(struct platform_dev
  			goto err_free_dev;
  	}
  
@@ -501,7 +501,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (eth->soc->offload_version) {
  		u8 ppe_num = eth->soc->ppe_num;
  
-@@ -5907,8 +6234,10 @@ static int mtk_probe(struct platform_dev
+@@ -5908,8 +6235,10 @@ static int mtk_probe(struct platform_dev
  	return 0;
  
  err_unreg_netdev:
@@ -512,7 +512,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	/* A netdev opened while probe was still registering can have queued
  	 * the frame-engine reset worker, which takes rtnl and drives the
  	 * hardware; cancel it before anything below is torn down.
-@@ -5939,6 +6268,8 @@ static void mtk_remove(struct platform_d
+@@ -5940,6 +6269,8 @@ static void mtk_remove(struct platform_d
  	struct mtk_mac *mac;
  	int i;
  

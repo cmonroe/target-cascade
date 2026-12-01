@@ -27,7 +27,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 
 --- a/drivers/net/ethernet/mediatek/mtk_wed.c
 +++ b/drivers/net/ethernet/mediatek/mtk_wed.c
-@@ -2007,29 +2007,32 @@ mtk_wed_ring_alloc(struct mtk_wed_device
+@@ -2016,29 +2016,32 @@ mtk_wed_ring_alloc(struct mtk_wed_device
  }
  
  static int
@@ -79,7 +79,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	return 0;
  }
-@@ -2044,8 +2047,9 @@ mtk_wed_wdma_tx_ring_setup(struct mtk_we
+@@ -2053,8 +2056,9 @@ mtk_wed_wdma_tx_ring_setup(struct mtk_we
  		return -EINVAL;
  
  	wdma = &dev->tx_wdma[idx];
@@ -91,9 +91,9 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return -ENOMEM;
  
  	if (mtk_wed_is_v3_or_greater(dev->hw)) {
-@@ -2505,12 +2509,12 @@ mtk_wed_start(struct mtk_wed_device *dev
+@@ -2512,12 +2516,12 @@ mtk_wed_start(struct mtk_wed_device *dev
+ 	if (mtk_wed_get_rx_capa(dev) && mtk_wed_rx_buffer_alloc(dev))
  		return;
- 	}
  
 -	for (i = 0; i < ARRAY_SIZE(dev->rx_wdma); i++)
 -		if (!dev->rx_wdma[i].desc)
@@ -110,7 +110,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	/*
  	 * non-DBDC MT7986 allocates only rx_ring[1] and tx_wdma[1] during setup
-@@ -2681,12 +2685,12 @@ mtk_wed_tx_ring_setup(struct mtk_wed_dev
+@@ -2688,12 +2692,12 @@ mtk_wed_tx_ring_setup(struct mtk_wed_dev
  	if (WARN_ON(idx >= ARRAY_SIZE(dev->tx_ring)))
  		return -EINVAL;
  
@@ -127,7 +127,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		return -ENOMEM;
  
  	ring->reg_base = MTK_WED_RING_TX(idx);
-@@ -2756,8 +2760,9 @@ mtk_wed_rx_ring_setup(struct mtk_wed_dev
+@@ -2763,8 +2767,9 @@ mtk_wed_rx_ring_setup(struct mtk_wed_dev
  	if (WARN_ON(idx >= ARRAY_SIZE(dev->rx_ring)))
  		return -EINVAL;
  

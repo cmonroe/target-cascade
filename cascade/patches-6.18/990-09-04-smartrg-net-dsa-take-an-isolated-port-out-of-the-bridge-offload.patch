@@ -40,7 +40,7 @@ clears the PVID of the port in the switch.
 
 --- a/include/net/dsa.h
 +++ b/include/net/dsa.h
-@@ -289,6 +289,12 @@ struct dsa_port {
+@@ -295,6 +295,12 @@ struct dsa_port {
  
  	u8			setup:1;
  
@@ -53,7 +53,7 @@ clears the PVID of the port in the switch.
  	struct device_node	*dn;
  	unsigned int		ageing_time;
  
-@@ -422,6 +428,12 @@ struct dsa_switch {
+@@ -428,6 +434,12 @@ struct dsa_switch {
  	 */
  	u32			assisted_learning_on_cpu_port:1;
  
@@ -98,7 +98,7 @@ clears the PVID of the port in the switch.
  static int dsa_user_port_attr_set(struct net_device *dev, const void *ctx,
  				  const struct switchdev_attr *attr,
  				  struct netlink_ext_ack *extack)
-@@ -628,6 +651,9 @@ static int dsa_user_port_attr_set(struct
+@@ -643,6 +666,9 @@ static int dsa_user_port_attr_set(struct
  		ret = dsa_port_mst_enable(dp, attr->u.mst, extack);
  		break;
  	case SWITCHDEV_ATTR_ID_PORT_PRE_BRIDGE_FLAGS:
@@ -108,7 +108,7 @@ clears the PVID of the port in the switch.
  		if (!dsa_port_offloads_bridge_port(dp, attr->orig_dev))
  			return -EOPNOTSUPP;
  
-@@ -635,10 +661,19 @@ static int dsa_user_port_attr_set(struct
+@@ -650,10 +676,19 @@ static int dsa_user_port_attr_set(struct
  						extack);
  		break;
  	case SWITCHDEV_ATTR_ID_PORT_BRIDGE_FLAGS:
@@ -128,7 +128,7 @@ clears the PVID of the port in the switch.
  		break;
  	case SWITCHDEV_ATTR_ID_VLAN_MSTI:
  		if (!dsa_port_offloads_bridge_dev(dp, attr->orig_dev))
-@@ -761,7 +796,9 @@ static int dsa_user_port_obj_add(struct
+@@ -776,7 +811,9 @@ static int dsa_user_port_obj_add(struct
  		err = dsa_port_bridge_host_mdb_add(dp, SWITCHDEV_OBJ_PORT_MDB(obj));
  		break;
  	case SWITCHDEV_OBJ_ID_PORT_VLAN:
@@ -139,7 +139,7 @@ clears the PVID of the port in the switch.
  			err = dsa_user_vlan_add(dev, obj, extack);
  		else
  			err = dsa_user_host_vlan_add(dev, obj, extack);
-@@ -842,7 +879,9 @@ static int dsa_user_port_obj_del(struct
+@@ -857,7 +894,9 @@ static int dsa_user_port_obj_del(struct
  		err = dsa_port_bridge_host_mdb_del(dp, SWITCHDEV_OBJ_PORT_MDB(obj));
  		break;
  	case SWITCHDEV_OBJ_ID_PORT_VLAN:
@@ -150,7 +150,7 @@ clears the PVID of the port in the switch.
  			err = dsa_user_vlan_del(dev, obj);
  		else
  			err = dsa_user_host_vlan_del(dev, obj);
-@@ -2102,6 +2141,52 @@ out:
+@@ -2117,6 +2156,52 @@ out:
  	dsa_hw_port_list_free(&hw_port_list);
  }
  
@@ -203,7 +203,7 @@ clears the PVID of the port in the switch.
  int dsa_user_change_mtu(struct net_device *dev, int new_mtu)
  {
  	struct net_device *conduit = dsa_user_to_conduit(dev);
-@@ -2840,6 +2925,7 @@ int dsa_user_create(struct dsa_port *por
+@@ -2855,6 +2940,7 @@ int dsa_user_create(struct dsa_port *por
  		goto out_free;
  
  	p->dp = port;
@@ -211,7 +211,7 @@ clears the PVID of the port in the switch.
  	INIT_LIST_HEAD(&p->mall_tc_list);
  	INIT_LIST_HEAD(&p->bridge_host_fdbs);
  	port->user = user_dev;
-@@ -2918,6 +3004,9 @@ void dsa_user_destroy(struct net_device
+@@ -2933,6 +3019,9 @@ void dsa_user_destroy(struct net_device
  	phylink_disconnect_phy(dp->pl);
  	rtnl_unlock();
  
@@ -221,7 +221,7 @@ clears the PVID of the port in the switch.
  	dsa_port_phylink_destroy(dp);
  	gro_cells_destroy(&p->gcells);
  	free_netdev(user_dev);
-@@ -3026,6 +3115,7 @@ static int dsa_user_changeupper(struct n
+@@ -3041,6 +3130,7 @@ static int dsa_user_changeupper(struct n
  			err = notifier_from_errno(err);
  		} else {
  			dsa_port_bridge_leave(dp, info->upper_dev);

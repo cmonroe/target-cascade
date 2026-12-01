@@ -96,7 +96,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		if (!mtk_flow_entry_update(ppe, cur, packets, bytes)) {
 -			entry->prev_packets += cur->prev_packets;
 -			entry->prev_bytes += cur->prev_bytes;
- 			__mtk_foe_entry_clear(ppe, entry, false);
+ 			__mtk_foe_entry_clear(ppe, cur, false);
  			continue;
  		}
 @@ -949,11 +968,11 @@ mtk_flow_entry_update_l2(struct mtk_ppe
@@ -135,7 +135,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int entry_len;
  	int dscp;
  	u8 *tag;
-@@ -1137,36 +1156,44 @@ void __mtk_ppe_check_skb(struct mtk_ppe
+@@ -1151,36 +1170,44 @@ void __mtk_ppe_check_skb(struct mtk_ppe
  	dscp = mtk_ppe_skb_dscp(skb);
  
  	hlist_for_each_entry_safe(entry, n, head, list) {

@@ -122,7 +122,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	mtk_w32(eth, params->tx_sch[0], reg_map->qdma.tx_sch_rate);
  	if (mtk_is_netsys_v2_or_greater(eth))
-@@ -6075,6 +6087,7 @@ static int mtk_probe(struct platform_dev
+@@ -6076,6 +6088,7 @@ static int mtk_probe(struct platform_dev
  	spin_lock_init(&eth->tx_irq_lock);
  	spin_lock_init(&eth->rx_irq_lock);
  	spin_lock_init(&eth->dim_lock);
@@ -130,7 +130,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	eth->rx_dim.mode = DIM_CQ_PERIOD_MODE_START_FROM_EQE;
  	INIT_WORK(&eth->rx_dim.work, mtk_dim_rx);
-@@ -6308,6 +6321,8 @@ static int mtk_probe(struct platform_dev
+@@ -6309,6 +6322,8 @@ static int mtk_probe(struct platform_dev
  			if (err)
  				goto err_deinit_ppe;
  		}
@@ -139,7 +139,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	}
  
  	/* we run 2 devices on the same DMA ring so we need a dummy device
-@@ -6358,6 +6373,7 @@ err_deinit_ppe:
+@@ -6359,6 +6374,7 @@ err_deinit_ppe:
  	 * hardware; cancel it before anything below is torn down.
  	 */
  	cancel_work_sync(&eth->pending_work);
@@ -147,7 +147,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	if (eth->dummy_dev) {
  		netif_napi_del(&eth->tx_napi);
  		netif_napi_del(&eth->rx_napi);
-@@ -6385,6 +6401,8 @@ static void mtk_remove(struct platform_d
+@@ -6386,6 +6402,8 @@ static void mtk_remove(struct platform_d
  
  	mtk_release_all_muxes(eth);
  

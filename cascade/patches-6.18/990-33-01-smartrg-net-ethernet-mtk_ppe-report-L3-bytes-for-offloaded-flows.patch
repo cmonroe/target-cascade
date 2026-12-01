@@ -43,7 +43,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  #include <linux/rhashtable.h>
  #include <linux/ip.h>
  #include <linux/ipv6.h>
-@@ -222,6 +225,23 @@ mtk_flow_get_dsa_port(struct net_device
+@@ -235,6 +238,23 @@ mtk_flow_get_dsa_port(struct net_device
  #endif
  }
  
@@ -67,7 +67,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  /* Determine which conntrack direction (ORIGINAL / REPLY) the FOE entry
   * represents, so the TCP ACK heuristic can compare upstream vs downstream
   * accounting on the same flow.
-@@ -423,6 +443,66 @@ mtk_flow_is_valid_idev(const struct mtk_
+@@ -445,6 +465,66 @@ mtk_flow_is_valid_idev(const struct mtk_
  	return false;
  }
  
@@ -134,7 +134,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int
  mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
  			 int ppe_index)
-@@ -434,6 +514,8 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -456,6 +536,8 @@ mtk_flow_offload_replace(struct mtk_eth
  	struct mtk_foe_entry foe;
  	struct mtk_flow_entry *entry;
  	struct mtk_flow_entry *stale;
@@ -143,7 +143,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	int offload_type = 0;
  	int wed_index = -1;
  	u16 addr_type = 0;
-@@ -447,29 +529,36 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -469,29 +551,36 @@ mtk_flow_offload_replace(struct mtk_eth
  
  	if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_META)) {
  		struct flow_match_meta match;
@@ -199,7 +199,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  		}
  	} else {
  		return -EOPNOTSUPP;
-@@ -696,6 +785,9 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -719,6 +808,9 @@ mtk_flow_offload_replace(struct mtk_eth
  	entry->rx_wed_index = -1;
  	entry->ppe_index = ppe_index;
  	entry->wcid = wcid;
@@ -209,7 +209,7 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  
  	err = mtk_foe_entry_commit(eth->ppe[entry->ppe_index], entry);
  	if (err < 0)
-@@ -752,8 +844,10 @@ mtk_flow_offload_stats(struct mtk_eth *e
+@@ -775,8 +867,10 @@ mtk_flow_offload_stats(struct mtk_eth *e
  	packets = entry->packets;
  	bytes = entry->bytes;
  	mtk_foe_entry_get_stats(eth->ppe[entry->ppe_index], entry, &idle);

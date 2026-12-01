@@ -15,13 +15,13 @@ Based-on-patch-by: Bo-Cun Chen <bc-bocun.chen@mediatek.com>
 Signed-off-by: Piotr Kubik <piotr.kubik@adtran.com>
 Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.h     |   20 ++
- drivers/net/ethernet/mediatek/mtk_ppe.c         |   18 +-
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h     |   20 ++++
+ drivers/net/ethernet/mediatek/mtk_ppe.c         |   18 ++-
  drivers/net/ethernet/mediatek/mtk_ppe.h         |    4 
- drivers/net/ethernet/mediatek/mtk_ppe_offload.c |  109 +++++++++++++-
+ drivers/net/ethernet/mediatek/mtk_ppe_offload.c |  110 +++++++++++++++++++++++-
  include/net/flow_offload.h                      |    1 
  net/netfilter/nf_flow_table_offload.c           |    4 
- 6 files changed, 146 insertions(+), 10 deletions(-)
+ 6 files changed, 147 insertions(+), 10 deletions(-)
 
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
@@ -115,8 +115,8 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +#include <net/netfilter/nf_flow_table.h>
  #include <net/dsa.h>
  #include <linux/dsa/8021q.h>
- #include "mtk_eth_soc.h"
-@@ -220,10 +222,98 @@ mtk_flow_get_dsa_port(struct net_device
+ #include <linux/dsa/yt922x.h>
+@@ -233,10 +235,99 @@ mtk_flow_get_dsa_port(struct net_device
  #endif
  }
  
@@ -211,13 +211,14 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  static int
  mtk_flow_set_output_device(struct mtk_eth *eth, struct mtk_foe_entry *foe,
 -			   struct net_device *dev, const u8 *dest_mac,
--			   int *wed_index, u16 *wcid)
+-			   int *wed_index, u16 *wcid, unsigned int num_tags)
 +			   struct net_device *dev, struct nf_conn *ct,
-+			   const u8 *dest_mac, int *wed_index, u16 *wcid)
++			   const u8 *dest_mac, int *wed_index, u16 *wcid,
++			   unsigned int num_tags)
  {
  	struct mtk_wdma_info info = {};
  	struct mtk_mac *mac;
-@@ -279,6 +369,16 @@ mtk_flow_set_output_device(struct mtk_et
+@@ -300,6 +391,16 @@ mtk_flow_set_output_device(struct mtk_et
  	} else {
  		queue = pse_port - 1;
  	}
@@ -234,18 +235,18 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
  	mtk_foe_entry_set_queue(eth, foe, queue);
  
  out:
-@@ -551,8 +651,9 @@ mtk_flow_offload_replace(struct mtk_eth
+@@ -572,8 +673,9 @@ mtk_flow_offload_replace(struct mtk_eth
  		kfree(stale);
  	}
  
 -	err = mtk_flow_set_output_device(eth, &foe, odev, data.eth.h_dest,
--					 &wed_index, &wcid);
+-					 &wed_index, &wcid,
 +	err = mtk_flow_set_output_device(eth, &foe, odev,
 +					 f->flow ? f->flow->ct : NULL,
-+					 data.eth.h_dest, &wed_index, &wcid);
++					 data.eth.h_dest, &wed_index, &wcid,
+ 					 data.vlan.num + data.pppoe.num);
  	if (err)
  		return err;
- 
 --- a/include/net/flow_offload.h
 +++ b/include/net/flow_offload.h
 @@ -696,6 +696,7 @@ struct flow_cls_offload {

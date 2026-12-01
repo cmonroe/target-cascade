@@ -12,29 +12,28 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 ---
 --- a/drivers/net/dsa/mxl862xx/Kconfig
 +++ b/drivers/net/dsa/mxl862xx/Kconfig
-@@ -3,6 +3,7 @@ config NET_DSA_MXL862
- 	tristate "MaxLinear MxL862xx"
+@@ -4,6 +4,7 @@ config NET_DSA_MXL862
  	depends on NET_DSA
  	select CRC16
+ 	select CRC32
 +	select FW_LOADER
  	select NET_DSA_TAG_MXL_862XX
  	select NET_DSA_TAG_MXL_862XX_8021Q
  	help
 --- a/drivers/net/dsa/mxl862xx/mxl862xx-fw.c
 +++ b/drivers/net/dsa/mxl862xx/mxl862xx-fw.c
-@@ -112,9 +112,11 @@
+@@ -115,8 +115,10 @@
  #include <linux/crc32.h>
  #include <linux/delay.h>
  #include <linux/device.h>
 +#include <linux/firmware.h>
  #include <linux/iopoll.h>
- #include <linux/module.h>
  #include <linux/netdevice.h>
 +#include <linux/of.h>
  #include <linux/overflow.h>
  #include <linux/rtnetlink.h>
- #include <linux/workqueue.h>
-@@ -263,7 +265,8 @@ static int mxl862xx_sb_pdi_flush_last(st
+ #include <linux/sched.h>
+@@ -270,7 +272,8 @@ static int mxl862xx_sb_pdi_flush_last(st
  static void mxl862xx_flash_notify(struct devlink *dl, const char *status,
  				  u32 done, u32 total)
  {
@@ -43,10 +42,10 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +		devlink_flash_update_status_notify(dl, status, NULL, done, total);
  }
  
- /* Post-flash reprobe. device_reprobe() detaches the driver -- running
-@@ -1153,3 +1156,64 @@ int mxl862xx_devlink_flash_update(struct
- 
- 	return ret;
+ /* Byte-count of each chunk fed to the loader during drain. It MUST be 1: the
+@@ -1186,3 +1189,64 @@ void mxl862xx_flash_shutdown(struct dsa_
+ 	priv->shutting_down = true;
+ 	devl_unlock(ds->devlink);
  }
 +
 +int mxl862xx_firmware_autoload(struct mxl862xx_priv *priv)
@@ -111,16 +110,16 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +}
 --- a/drivers/net/dsa/mxl862xx/mxl862xx-fw.h
 +++ b/drivers/net/dsa/mxl862xx/mxl862xx-fw.h
-@@ -16,5 +16,6 @@ int mxl862xx_devlink_info_get(struct dsa
- int mxl862xx_devlink_flash_update(struct dsa_switch *ds,
+@@ -17,5 +17,6 @@ int mxl862xx_devlink_flash_update(struct
  				  struct devlink_flash_update_params *params,
  				  struct netlink_ext_ack *extack);
+ void mxl862xx_flash_shutdown(struct dsa_switch *ds);
 +int mxl862xx_firmware_autoload(struct mxl862xx_priv *priv);
  
  #endif /* __MXL862XX_FW_H */
 --- a/drivers/net/dsa/mxl862xx/mxl862xx.c
 +++ b/drivers/net/dsa/mxl862xx/mxl862xx.c
-@@ -1200,6 +1200,10 @@ static int mxl862xx_setup(struct dsa_swi
+@@ -1218,6 +1218,10 @@ static int mxl862xx_setup(struct dsa_swi
  
  	priv->rescue_mode = rescue;
  
@@ -128,6 +127,6 @@ Signed-off-by: Chad Monroe <chad@monroe.io>
 +	if (ret)
 +		return ret;
 +
- 	if (priv->rescue_mode) {
- 		if (priv->rescue_ready) {
- 			dev_warn(ds->dev,
+ 	/* Software-only SerDes state, needed before anything can reach phylink,
+ 	 * including a rescue-mode flash clearing rescue_mode ahead of reprobe.
+ 	 */
